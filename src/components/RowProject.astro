@@ -1,9 +1,15 @@
 ---
 import type { CollectionEntry } from 'astro:content';
+import { meta } from '@/data/meta';
 interface Props { entry: CollectionEntry<'projects'>; index: number; zone?: number }
 const { entry, index, zone = 4 } = Astro.props;
 const { data } = entry;
 const first = data.links[0];
+// links to this site open in the same tab, as a path; everything else opens a new one
+const local = (url: string) => url.startsWith(meta.site);
+const href = (url: string) => (local(url) ? url.slice(meta.site.length) || '/' : url);
+const ext = (url: string) => (local(url) ? {} : { target: '_blank', rel: 'external noopener' });
+const arrow = (url: string) => (local(url) ? ' →' : ' ↗');
 const withLine = [data.with.length ? `with ${data.with.join(', ')}` : '', data.org ?? ''].filter(Boolean).join(' · ');
 ---
 <li class="row" data-status={data.status} data-kind={data.kind}>
@@ -11,7 +17,7 @@ const withLine = [data.with.length ? `with ${data.with.join(', ')}` : '', data.o
   <div class="body">
     <span class="date">{data.period}</span>
     {first
-      ? <a class="title" href={first.url} target="_blank" rel="external noopener">{data.title}</a>
+      ? <a class="title" href={href(first.url)} {...ext(first.url)}>{data.title}</a>
       : <span class="title">{data.title}</span>}
     {withLine && <p class="meta">{withLine}</p>}
     <div class="chips">
@@ -23,7 +29,7 @@ const withLine = [data.with.length ? `with ${data.with.join(', ')}` : '', data.o
     {data.links.length > 0 && (
       <div class="links">
         {data.links.map((l) => (
-          <a class="chip" href={l.url} target="_blank" rel="external noopener">{l.label} ↗</a>
+          <a class="chip" href={href(l.url)} {...ext(l.url)}>{l.label}{arrow(l.url)}</a>
         ))}
       </div>
     )}

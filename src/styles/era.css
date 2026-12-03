@@ -14,6 +14,9 @@ html.js .era-bg img:not(.ok), html.js .era-bg canvas:not(.ok) { opacity: 0; }
 .era-bg--panopticon img { object-fit: contain; object-position: var(--focus, 60% 50%); }
 .era-bg--panopticon::after { background: linear-gradient(90deg, var(--ground) 0%, color-mix(in srgb, var(--ground) 50%, transparent) 25%, transparent 60%), linear-gradient(180deg, transparent 75%, var(--ground) 100%); }
 .era-bg--llull { left: 46vw; opacity: 0.42; }
+.era-bg--telautograph { left: 50vw; opacity: 0.4; }
+.era-bg--telautograph img { object-fit: contain; object-position: var(--focus, 60% 40%); }
+.era-bg--telautograph::after { background: linear-gradient(90deg, var(--ground) 0%, color-mix(in srgb, var(--ground) 50%, transparent) 25%, transparent 60%), linear-gradient(180deg, transparent 72%, var(--ground) 100%); }
 .era-bg--llull img { object-fit: contain; object-position: var(--focus, 60% 30%); }
 .era-bg--llull::after { background: linear-gradient(90deg, var(--ground) 0%, color-mix(in srgb, var(--ground) 50%, transparent) 25%, transparent 60%), linear-gradient(180deg, transparent 70%, var(--ground) 100%); }
 .era-bg--drips { opacity: 0.9; }
@@ -28,6 +31,7 @@ html.js .era-bg img:not(.ok), html.js .era-bg canvas:not(.ok) { opacity: 0; }
   .era-bg--bruegel { left: 0; opacity: 0.6; }
   .era-bg--panopticon { left: 0; opacity: 0.22; }
   .era-bg--llull { left: 0; opacity: 0.26; }
+  .era-bg--telautograph { left: 0; opacity: 0.24; }
   .era-bg::after { background: linear-gradient(180deg, color-mix(in srgb, var(--ground) 55%, transparent) 0%, var(--ground) 70%); }
   .era-bg--meireles { width: 100%; opacity: 0.55; }
 }
