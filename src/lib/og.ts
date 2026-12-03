@@ -61,10 +61,12 @@ type Node = { type: string; props: Record<string, unknown> & { children?: unknow
 const h = (type: string, style: Record<string, unknown>, children?: unknown, extra: Record<string, unknown> = {}): Node =>
   ({ type, props: { style, children, ...extra } });
 
-/** whole sentences up to n characters; a cut mid-sentence only if the first sentence alone is longer */
+/** the leading whole sentences that fit in n characters (never skips one); a cut mid-sentence only if the first alone is longer */
 const clip = (s: string, n: number) => {
   if (s.length <= n) return s;
-  const whole = (s.match(/[^.!?]+[.!?]+/g) ?? []).reduce((acc, x) => ((acc + x).length <= n ? acc + x : acc), '').trim();
+  let whole = '';
+  for (const x of s.match(/[^.!?]+[.!?]+/g) ?? []) { if ((whole + x).length > n) break; whole += x; }
+  whole = whole.trim();
   return whole || s.slice(0, s.lastIndexOf(' ', n - 1)).replace(/[,;:.\s]+$/, '') + '…';
 };
 
