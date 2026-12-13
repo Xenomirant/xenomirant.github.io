@@ -28,6 +28,7 @@ const ART: Record<string, { src: string; position: string; opacity: number }> = 
   bruegel: { src: 'src/assets/bruegel-babel.jpg', position: 'left', opacity: 0.7 },
   llull: { src: 'src/assets/llull.jpg', position: 'top', opacity: 0.85 },
   telautograph: { src: 'src/assets/telautograph.jpg', position: 'centre', opacity: 0.9 },
+  kepler: { src: 'src/assets/kepler.jpg', position: 'top', opacity: 0.8 },
 };
 async function art(kind?: string): Promise<string | undefined> {
   const a = kind ? ART[kind] : undefined;

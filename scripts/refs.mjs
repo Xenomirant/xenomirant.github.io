@@ -5,6 +5,7 @@
 //         photos/refs/dl/llull-figura-t.jpg (Ramon Llull, Ars magna generalis et ultima, Lyon 1517, Figura T — public domain, Internet Archive / Getty via Wikimedia Commons)
 //         photos/refs/dl/telautograph-1888.png (Elisha Gray, Telautograph, US patent 386,815, 1888, Fig. 1 — public domain, Wikimedia Commons)
 //         photos/refs/dl/telautograph-1893-sample.jpg (Popular Science Monthly vol. 44, 1893, "Sample work of telautograph" — public domain, Wikimedia Commons)
+//         photos/refs/dl/kepler-mysterium-1621.jpg (Johannes Kepler, Mysterium Cosmographicum, 1596, tabula III, from the Frankfurt edition of 1621 — public domain, Royal Library Copenhagen via Internet Archive / Wikimedia Commons)
 // usage: node scripts/refs.mjs
 import sharp from 'sharp';
 const out = 'src/assets';
@@ -42,8 +43,13 @@ await sharp('photos/refs/bruegel-babel-vienna.jpg').resize({ width: 2400 })
   await sharp(rgb, { raw: { width: info.width, height: info.height, channels: 3 } }).jpeg({ quality: 78, mozjpeg: true }).toFile(`${out}/llull.jpg`);
 }
 // ink on white paper → pale warm lines on the site ground, like the panopticon
-async function blueprint(src, dst, { gain = 1.6, lift = -40, width } = {}) {
-  let img = sharp(src).grayscale();
+async function blueprint(src, dst, { gain = 1.6, lift = -40, width, crop } = {}) {
+  let img = sharp(src);
+  if (crop) { // fractions of the source: [left, top, width, height]
+    const m = await img.metadata();
+    img = img.extract({ left: Math.round(m.width * crop[0]), top: Math.round(m.height * crop[1]), width: Math.round(m.width * crop[2]), height: Math.round(m.height * crop[3]) });
+  }
+  img = img.grayscale();
   if (width) img = img.resize({ width });
   const { data, info } = await img.negate().linear(gain, lift).raw().toBuffer({ resolveWithObject: true });
   const ground = [7, 9, 12], line = [214, 160, 104];
@@ -54,7 +60,9 @@ async function blueprint(src, dst, { gain = 1.6, lift = -40, width } = {}) {
 // Telautograph: the 1888 patent drawing as a background; the 1893 sample letter as an inline figure in the post
 await blueprint('photos/refs/dl/telautograph-1888.png', `${out}/telautograph.jpg`, { gain: 1.4, lift: -20 });
 await blueprint('photos/refs/dl/telautograph-1893-sample.jpg', 'public/img/post-telautograph-1893.jpg', { gain: 1.5, lift: -30, width: 1000 });
-for (const f of ['babel-meireles.jpg', 'bruegel-babel.jpg', 'panopticon.jpg', 'llull.jpg', 'telautograph.jpg']) {
+// Kepler: the nested solids and spheres. the paper is grey, so the gain is higher, and the page edge at the left and the printed caption at the top are cut off
+await blueprint('photos/refs/dl/kepler-mysterium-1621.jpg', `${out}/kepler.jpg`, { gain: 2.4, lift: -190, width: 2000, crop: [0.02, 0.05, 0.97, 0.947] });
+for (const f of ['babel-meireles.jpg', 'bruegel-babel.jpg', 'panopticon.jpg', 'llull.jpg', 'telautograph.jpg', 'kepler.jpg']) {
   const m = await sharp(`${out}/${f}`).metadata();
   console.log(f, m.width + 'x' + m.height, Math.round((await import('node:fs')).statSync(`${out}/${f}`).size / 1024) + ' KB');
 }
