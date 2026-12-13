@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The step as a projection</title>
+<!-- Iframe height: 623 px at 1072 px width (the fallback height attribute), 520 px at 776 px, 520 px at 380 px.
+     The figure fills the width of its frame. Up to 900 px it needs 520 px: the plot takes the height that the legend, and under 620 px the controls in a row under the plot, leave.
+     From 620 px up the slider of the weight is vertical beside the plot, as tall as its frame, and the readout, the button and the toggle are a column beside it.
+     Wider, the plot grows taller with the width, to 623 px in all at 1072 px.
+     On the same origin the figure sets the height of its own iframe after every layout change.
+     Self-contained: no external scripts or data. On the same origin it takes the theme, the background and the Roboto font of the page around it. -->
+<script>try { if (window.parent !== window && window.parent.document.documentElement) document.documentElement.classList.add('embedded'); } catch (e) {}  /* embedded on the same origin: the page's own background shows through, also while the site fades it */</script>
+<style>
+  :root { --bg: #ffffff; --ink: #1c1b22; --step: #4f86d6; --muted: #85828f; --hair: #d9d6e0; --paper: #ece8df; --drag: #e0620d;
+          --drop: #1c1b22; --drop-o: 0.24;
+          --sans: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          --math: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; color-scheme: light; }
+  :root[data-theme="dark"] { --bg: #07090c; --ink: #d9d4c7; --step: #2fb8b0; --muted: #8a8780; --hair: #2a2d32; --paper: #161c24; --drag: #f6bd16;
+          --drop: #000000; --drop-o: 0.35; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  .swap, .swap * { transition: none !important; }                         /* a new theme is applied at once */
+  html, body { margin: 0; background: var(--bg); }
+  html.embedded, html.embedded body { background: transparent; }
+  html.embedded { overflow: hidden; }                                       /* the figure sets the height of its frame: no scrollbars */
+  body { padding: 8px 12px; color: var(--ink); font: 13px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+  i { font-style: italic; font-family: var(--math); }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* the plot */
+  .panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  @media (min-width: 620px) { .panels { grid-template-columns: minmax(0, 1fr) 24px 120px; gap: 14px; } }
+  .fig { position: relative; width: 100%; height: 434px; }
+  #plot { position: absolute; left: 0; top: 0; display: block; width: 100%; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  #plot text { font: 14px var(--sans); fill: var(--ink); }
+  #plot text.math { font-family: var(--math); }
+  #soft feDropShadow { flood-color: var(--drop); flood-opacity: var(--drop-o); }
+  #plot text.tick { font-size: 13px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #plot .axis { stroke: var(--hair); stroke-width: 1; }
+  #ball { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; }
+  #near { fill: none; stroke: var(--muted); stroke-width: 1; }
+  #trace { fill: none; stroke: var(--step); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #origin { fill: var(--ink); }
+  .m-step { fill: var(--step); stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+  .m-oracle { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .m-free-halo { fill: none; stroke: var(--drag); stroke-opacity: 0.45; stroke-width: 1.5; }   /* the handle of every draggable point of the post: orange, as in Distill */
+  .m-free { fill: var(--drag); } .m-free-hand { fill: #fff; }
+  .mark { outline: none; }
+  .mark .hit { fill: transparent; }
+  .mark .grow { transition: transform 140ms ease-out; }
+  .mark:hover .grow, .mark:focus-visible .grow, .mark.on .grow { transform: scale(1.25); }
+  .mark .focus { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 0.1 4; stroke-linecap: round; opacity: 0; }
+  .mark:focus-visible .focus { opacity: 1; }
+  #m-free { cursor: grab; touch-action: none; }
+  #m-free.on { cursor: grabbing; }
+
+  /* the legend and the controls */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 8px; }
+  .key { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
+  .key li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .key svg { flex: none; overflow: visible; }
+  .ctl { min-width: 0; }
+  .ball .name { color: var(--muted); white-space: nowrap; }
+  button { display: inline-flex; align-items: center; gap: 6px; min-width: 64px; height: 22px; padding: 0 10px 0 9px; border: 1px solid var(--hair); border-radius: 999px;
+           background: var(--bg); color: var(--ink); font: inherit; line-height: 1; cursor: pointer; }
+  .ball { display: flex; align-items: center; gap: 8px; }
+  .seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: 999px; }
+  /* the readout, the button and the toggle: a column beside the plot, as tall as its frame, or a row under it in the narrow layout */
+  .side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .stat { flex: 1; min-width: 0; border: 1px solid var(--hair); border-radius: 8px; padding: 6px 9px 7px; }
+  .stat .lab { display: block; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+  .stat .val { display: block; font-size: 21px; line-height: 26px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .vslide { position: relative; }
+  .vslide input { display: block; width: 100%; margin: 0; accent-color: var(--muted); cursor: pointer; }
+  .ticks i { position: absolute; left: var(--at, 0px); top: 15px; width: 1.5px; height: 8px; margin-left: -0.75px; background: var(--ink); opacity: 0.55; }   /* as in Figure 5: under the native input, 16 px high, peeking below its thumb */
+  @media (min-width: 620px) {
+    .side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin-top: 20px; height: var(--side, 240px); }
+    .stat { flex: none; }
+    .vslide { width: 24px; margin-top: 20px; height: var(--side, 240px); }
+    /* the input is turned by a quarter: its right end, the lowest weight, is at the top */
+    .vslide input { position: absolute; left: 0; top: 0; width: var(--len, 100px); transform-origin: 0 0; transform: rotate(-90deg) translate(-100%, 0); touch-action: none; }
+    .ticks i { left: 15px; top: auto; bottom: var(--at, 0px); width: 8px; height: 1.5px; margin-left: 0; margin-bottom: -0.75px; }   /* beside the turned input, peeking out to the right of its thumb */
+    button { justify-content: center; }
+    .ball { flex-direction: column; align-items: stretch; gap: 2px; }
+    .seg { flex-direction: column; border-radius: 13px; }
+  }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button svg { width: 10px; height: 10px; fill: var(--ink); }
+  .seg label { position: relative; flex: 1 1 auto; min-width: 0; text-align: center; }
+  .seg input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .seg span { display: block; padding: 2px 9px; border-radius: 999px; color: var(--muted); white-space: nowrap; transition: background-color 140ms ease-out, color 140ms ease-out; }
+  .seg input:checked + span { background: var(--paper); color: var(--ink); }
+  .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { .mark .grow, .seg span { transition: none; } }
+</style>
+<script>
+(function () {                                                              // the theme, the background and the font of the page around the figure
+  'use strict';
+  const root = document.documentElement;
+  let host = null;
+  try { if (window.parent !== window && window.parent.document.documentElement) host = window.parent.document; } catch (err) { host = null; }   // cross-origin
+  const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  let was = '';
+  function apply() {
+    const dark = host ? true : !!(media && media.matches);
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    let bg = host && host.body ? getComputedStyle(host.body).backgroundColor : '';
+    if (/^transparent$|^rgba\(.*,\s*0\)$/.test(bg)) bg = '';            // the page has not painted its own yet: the token of the theme
+    if (bg) root.style.setProperty('--bg', bg); else root.style.removeProperty('--bg');
+    const now = (dark ? 'dark ' : 'light ') + bg;
+    if (now === was) return;
+    was = now;
+    root.classList.add('swap');
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('swap')));
+    document.dispatchEvent(new Event('figtheme'));
+  }
+  apply();
+  if (host) {
+    let until = 0;                                                          // the page may fade its background: follow it for a second
+    const track = () => { apply(); if (performance.now() < until) requestAnimationFrame(track); };
+    const changed = () => { const idle = performance.now() >= until; until = performance.now() + 1000; apply(); if (idle) requestAnimationFrame(track); setTimeout(apply, 1050); };
+    new MutationObserver(changed).observe(host.documentElement, { attributes: true });
+    if (host.defaultView) host.defaultView.addEventListener('load', changed);
+    for (const l of host.querySelectorAll('link[rel="stylesheet"]')) if ((l.href || '').indexOf('fonts.googleapis.com') >= 0) document.head.appendChild(document.importNode(l, false));
+  } else if (media) {
+    if (media.addEventListener) media.addEventListener('change', apply); else media.addListener(apply);
+  }
+})();
+</script>
+
+<script>
+// on the site every figure is drawn at once: the draw-in on first sight left the panels empty for a moment
+window.IntersectionObserver = class { constructor(cb) { this.cb = cb; } observe(el) { Promise.resolve().then(() => this.cb([{ isIntersecting: true, intersectionRatio: 1, target: el }], this)); } unobserve() {} disconnect() {} };
+// the site's own fonts: its @font-face rules are copied from the page around the figure
+try {
+  let css = '';
+  for (const sheet of parent.document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule' && /IBM Plex Mono|Source Serif 4/.test(r.style.fontFamily))
+      css += r.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, sheet.href || parent.document.baseURI).href + '")');
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+} catch (e) {}
+</script>
+<style>
+:root, :root[data-theme="dark"] { --sans: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; --math: 'Source Serif 4 Variable', Georgia, serif; }
+body { padding-left: 0 !important; padding-right: 0 !important; font-family: var(--sans) !important; font-size: 11.5px !important; letter-spacing: 0.01em; }
+body > .wrap, body > .fig { margin-left: 0 !important; margin-right: auto !important; }
+svg text { font-family: var(--sans) !important; font-size: 11px !important; }
+svg text.math, svg text .i, svg tspan[font-style="italic"], i { font-family: var(--math) !important; }
+svg text.math { font-size: 13px !important; }
+button, .seg, .seg span, .stat { border-radius: 2px !important; }
+button, .seg span, .seg label { font-size: 11px !important; letter-spacing: 0.02em; }
+button { background: transparent !important; }
+button:hover { border-color: var(--drag) !important; color: var(--drag) !important; }
+.seg input:checked + span, .seg [aria-pressed="true"], .seg .on { background: transparent !important; color: var(--drag) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drag) 55%, transparent); }
+.stat .lab, .ctl label, .key, .legend { font-size: 10.5px !important; letter-spacing: 0.02em; }
+.stat .lab { white-space: normal !important; line-height: 14px !important; }
+.stat .val { font-size: 17px !important; line-height: 22px !important; font-weight: 400 !important; }
+input[type=range] { -webkit-appearance: none !important; appearance: none !important; height: 22px !important; background: transparent !important; cursor: pointer; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+input[type=range]:disabled { opacity: 0.35; }
+@media (min-width: 620px) { .wrap > .body { grid-template-columns: minmax(0, 1fr) 132px !important; } }   /* Figure 3: room for the mono labels of its two sliders */
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="panels">
+    <div class="fig" id="fig">
+      <svg id="plot" role="group" aria-label="The ball, the unclipped step, the RTR step and the LMO step in the plane of the step, as the weight λ changes">
+        <defs>
+          <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+            <feDropShadow dx="0" dy="1" stdDeviation="1.3"></feDropShadow>
+          </filter>
+          <clipPath id="clip"><rect id="clip-rect"></rect></clipPath>
+        </defs>
+        <g id="axes"></g>
+        <text id="xlabel" class="math" text-anchor="end"><tspan font-style="italic">h</tspan>₁/<tspan font-style="italic">η</tspan></text>
+        <text id="ylabel" class="math"><tspan font-style="italic">h</tspan>₂/<tspan font-style="italic">η</tspan></text>
+        <g clip-path="url(#clip)">
+          <circle id="near"></circle>
+          <path id="ball"></path>
+          <path id="trace"></path>
+          <circle id="origin" r="2.5"></circle>
+          <g id="m-oracle" class="mark" role="img" aria-label="LMO step">
+            <rect class="m-oracle" id="oracle-box" x="-4.5" y="-4.5" width="9" height="9"></rect>
+          </g>
+          <g id="m-step" class="mark" role="img" aria-label="RTR step">
+            <g filter="url(#soft)"><circle class="m-step" r="6"></circle></g>
+          </g>
+          <g id="m-free" class="mark" tabindex="0" role="button" aria-roledescription="draggable point"
+             aria-label="Unclipped step. Drag it, or use the arrow keys, to change the gradient">
+            <circle class="hit" r="20"></circle>
+            <g class="grow"><circle class="m-free-halo" r="12.5"></circle><circle class="m-free" r="9" filter="url(#soft)"></circle><path class="m-free-hand" d="M23 5.5V20c0 2.2-1.8 4-4 4h-7.3c-1.08 0-2.1-.43-2.85-1.19L1 14.83s1.26-1.23 1.3-1.25c.22-.19.49-.29.79-.29.22 0 .42.06.6.16.04.01 4.31 2.46 4.31 2.46V4c0-.83.67-1.5 1.5-1.5S11 3.17 11 4v7h1V1.5c0-.83.67-1.5 1.5-1.5S15 .67 15 1.5V11h1V2.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V11h1V5.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5z" transform="translate(-5.3 -5.7) scale(0.455)"></path></g>
+            <circle class="focus" r="17"></circle>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div class="vslide">
+      <input id="lam" type="range" min="0" max="1" step="any" value="0.6616" aria-label="Weight λ">
+      <div class="ticks" aria-hidden="true"><i id="tick0"></i><i id="tick1"></i></div>
+    </div>
+    <div class="side">
+      <div class="stat"><label class="lab" for="lam">Weight <i>λ</i></label><span class="val" id="lam-out">1.0</span></div>
+      <button id="play" type="button" aria-pressed="false"><svg viewBox="0 0 10 10" aria-hidden="true"><path id="play-icon" d="M2 0.5L9.5 5L2 9.5Z"></path></svg><span id="play-text">Play</span></button>
+      <div class="ctl ball" role="radiogroup" aria-labelledby="ball-name">
+        <span class="name" id="ball-name">Ball</span>
+        <div class="seg">
+          <label><input type="radio" name="ball" value="box" checked><span>‖·‖<sub>1→∞</sub>, spectral</span></label>
+          <label><input type="radio" name="ball" value="l2"><span>Frobenius</span></label>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="controls" id="controls">
+    <ul class="key" aria-label="Legend">
+      <li><svg width="12" height="12" aria-hidden="true"><rect id="key-ball" x="0.6" y="0.6" width="10.8" height="10.8" rx="0" fill="none" stroke="var(--ink)" stroke-width="1.2"></rect></svg>Ball</li>
+      <li><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7.3" fill="none" stroke="var(--drag)" stroke-opacity="0.45" stroke-width="1.2"></circle><circle cx="8" cy="8" r="5.3" fill="var(--drag)"></circle></svg>Unclipped step</li>
+      <li><svg width="24" height="12" aria-hidden="true"><line x1="1" y1="6" x2="16" y2="6" stroke="var(--step)" stroke-width="2" stroke-linecap="round"></line><circle cx="18" cy="6" r="4.5" fill="var(--step)"></circle></svg>RTR step</li>
+      <li><svg width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="var(--muted)" stroke-width="1.5"></rect></svg>LMO step</li>
+      <li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6.5" fill="none" stroke="var(--muted)" stroke-width="1"></circle></svg>Distance to the ball</li>
+    </ul>
+  </div>
+  <p class="sr" id="status" aria-live="polite"></p>
+</div>
+<script>
+(function () {
+  'use strict';
+  // PURE-BEGIN: no DOM below, down to PURE-END
+  // The slider runs on a log scale from C_HI times the first threshold, where the step is well inside the ball, to a little below the last threshold of the ball drawn,
+  // where the step has reached the LMO step. Both ends follow g and the ball, so the ticks move with g.
+  // The last end is the last threshold over max(C_LO, r^K_LO), with r the ratio of the two thresholds.
+  // Since r <= R_MAX = 5 and 5^K_LO < C_LO, the last end is the last threshold over C_LO = 1.25, and the step rests at the LMO step on 8% of the track for the
+  // default g (r = 4) and on 17% when the thresholds coincide, as they always do for the Frobenius ball.
+  // Before the first threshold the step is the unclipped step, which still moves with lambda: 41% of the track for the default g, 37% at r = 5 and 83% for the
+  // Frobenius ball, which has no regime in between, so that the step does not reach the ball at once.
+  // The entries of g differ by at most a factor R_MAX: the last end stays finite, and the view, fitted to it, keeps the ball large enough.
+  const C_HI = 3, C_LO = 1.25, K_LO = 0.1, R_MAX = 5, MARGIN = 0.2;
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const ramp = x => clamp(x, 0, 1);
+  const ease3 = x => { const y = ramp(x); return y * y * (3 - 2 * y); };
+  const mix = (a, b, m) => a + (b - a) * m;
+  const norm2 = v => Math.hypot(v[0], v[1]);
+
+  // The unit ball is the square [-m, m]^2 widened by a disc of radius 1 - m:
+  // m = 1 is the ‖·‖1→∞ ball, m = 0 the Frobenius ball, and the values between draw the change from one to the other.
+  function projBall(v, m) {                                                 // the Euclidean projection onto the ball
+    const p = [clamp(v[0], -m, m), clamp(v[1], -m, m)], d = [v[0] - p[0], v[1] - p[1]], n = norm2(d), r = 1 - m;
+    if (n <= r) return [v[0], v[1]];
+    return r > 0 ? [p[0] + d[0] * r / n, p[1] + d[1] * r / n] : p;
+  }
+  function oracleOf(g, m) {                                                 // argmin over the ball of <g, s>
+    const n = norm2(g) || 1;
+    return [0 - m * Math.sign(g[0]) - (1 - m) * g[0] / n, 0 - m * Math.sign(g[1]) - (1 - m) * g[1] / n];
+  }
+  const freeOf = (g, lam) => [0 - g[0] / lam, 0 - g[1] / lam];              // the unconstrained minimiser of the model, in units of eta
+  const stepOf = (g, lam, m) => projBall(freeOf(g, lam), m);
+  function boundsOf(g, m) {                                                 // the weights at which the regime changes
+    const a = Math.abs(g[0]), b = Math.abs(g[1]), n = norm2(g);
+    return [mix(n, Math.max(a, b), m), mix(n, Math.min(a, b), m)];
+  }
+  function regimeOf(g, lam, m) {                                            // 0 the gradient step, 1 clipped, 2 the oracle
+    const b = boundsOf(g, m);
+    return lam >= b[0] * (1 - 1e-9) ? 0 : lam > b[1] * (1 + 1e-9) ? 1 : 2;  // the slider reaches a boundary only up to rounding
+  }
+  function rangeOf(g, m) {                                                  // the weights at the two ends of the slider
+    const b = boundsOf(g, m);
+    return [C_HI * b[0], b[1] / Math.max(C_LO, Math.pow(b[0] / b[1], K_LO))];
+  }
+  const lamOf = (t, g, m) => { const r = rangeOf(g, m); return r[0] * Math.pow(r[1] / r[0], ramp(t)); };   // on a log scale, decreasing along the slider
+  const tOf = (lam, g, m) => { const r = rangeOf(g, m); return Math.log(r[0] / lam) / Math.log(r[0] / r[1]); };   // not clamped: below 0 or above 1 off the ends
+  function heading(q) {                                                     // the direction of q, turned if need be so that its entries differ by at most R_MAX
+    const n = norm2(q);
+    if (!(n > 0)) return null;
+    let a = Math.abs(q[0]) / n, b = Math.abs(q[1]) / n;
+    if (a > R_MAX * b) b = a / R_MAX; else if (b > R_MAX * a) a = b / R_MAX;
+    const l = Math.hypot(a, b);
+    return [(q[0] < 0 ? -a : a) / l, (q[1] < 0 ? -b : b) / l];
+  }
+
+  // the path of the step Proj(-c g) as c = 1/lambda grows from 0 to cmax: straight to the boundary, then along it to the oracle
+  function locus(g, m, cmax) {
+    const u = [0 - g[0], 0 - g[1]], sup = Math.max(Math.abs(u[0]), Math.abs(u[1]));
+    if (!(sup > 0)) return [[0, 0]];
+    let lo = 0, hi = 2 / sup;                                               // the ray leaves the ball between these two
+    for (let i = 0; i < 48; i++) {
+      const c = (lo + hi) / 2, v = [c * u[0], c * u[1]], p = projBall(v, m);
+      if (p[0] === v[0] && p[1] === v[1]) lo = c; else hi = c;
+    }
+    if (cmax <= lo) return [[0, 0], [cmax * u[0], cmax * u[1]]];
+    const pts = [[0, 0], [lo * u[0], lo * u[1]]], N = 40;
+    for (let j = 1; j < N; j++) {
+      const c = lo / Math.pow(1 - j / N, 2);
+      if (c >= cmax) break;
+      pts.push(projBall([c * u[0], c * u[1]], m));
+    }
+    pts.push(projBall([cmax * u[0], cmax * u[1]], m));
+    return pts;
+  }
+  function cut(pts, f) {                                                    // the first fraction f of the length of a polyline
+    if (f >= 1) return pts;
+    const len = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+    let rest = 0;
+    for (let i = 1; i < pts.length; i++) rest += len(pts[i - 1], pts[i]);
+    rest *= Math.max(0, f);
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const d = len(pts[i - 1], pts[i]);
+      if (d >= rest) { out.push(d > 0 ? [mix(pts[i - 1][0], pts[i][0], rest / d), mix(pts[i - 1][1], pts[i][1], rest / d)] : pts[i]); return out; }
+      out.push(pts[i]); rest -= d;
+    }
+    return out;
+  }
+  function ballOutline(m, n) {                                              // the boundary of the ball, n points on each rounded corner
+    const out = [], r = 1 - m;
+    for (let q = 0; q < 4; q++) {
+      const cx = q === 0 || q === 3 ? m : -m, cy = q < 2 ? m : -m;
+      for (let i = 0; i <= n; i++) { const a = (q + i / n) * Math.PI / 2; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+    }
+    out.push(out[0]);
+    return out;
+  }
+
+  // the view, [x0, x1, y0, y1] in units of eta: the ball and the unclipped step at every weight of the slider, the farthest of which is at the last end.
+  // It is fitted to the last end of the ‖·‖1→∞ ball, the lowest weight of the two balls, so that the ball keeps its size when it is toggled.
+  function viewOf(g) {
+    const e = freeOf(g, rangeOf(g, 1)[1]);
+    return [Math.min(-1, e[0]) - MARGIN, Math.max(1, e[0]) + MARGIN, Math.min(-1, e[1]) - MARGIN, Math.max(1, e[1]) + MARGIN];
+  }
+  function reach(d, box) {                                                  // the largest k with k d in the box, which holds the origin
+    let k = Infinity;
+    if (d[0] > 0) k = Math.min(k, box[1] / d[0]);
+    if (d[0] < 0) k = Math.min(k, box[0] / d[0]);
+    if (d[1] > 0) k = Math.min(k, box[3] / d[1]);
+    if (d[1] < 0) k = Math.min(k, box[2] / d[1]);
+    return k;
+  }
+  function ticksOf(a, b) {                                                  // the integers in view, at most the seven nearest to the origin
+    let out = [];
+    for (let k = Math.ceil(a - 1e-9); k <= b + 1e-9; k++) out.push(k + 0);
+    if (out.length > 7) out = out.sort((p, q) => Math.abs(p) - Math.abs(q)).slice(0, 7).sort((p, q) => p - q);
+    return out;
+  }
+  const tickLabel = k => String(k + 0).replace('-', '−');
+  // PURE-END
+
+  const $ = id => document.getElementById(id);
+  const TOTAL = 520, TAU = 90, PAD = { l: 34, r: 8, t: 20, b: 40 }, INSET = 18, THUMB = 16;   // THUMB: the width of the thumb of a native range input
+  const wrap = $('wrap'), fig = $('fig'), svg = $('plot'), controls = $('controls');
+  const slider = $('lam'), handle = $('m-free');
+  const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const still = () => !!(motion && motion.matches);
+  const T = { g: [2, 0.5], t: tOf(1, [2, 0.5], 1), m: 1, v: viewOf([2, 0.5]) };   // where the picture is going
+  const D = { g: [2, 0.5], t: T.t, m: 1, v: T.v.slice() };                  // what is drawn: it follows T, and takes a new g at once
+  let W = 400, H = 434, w = 358, h = 400, trackW = 200;
+  let intro = still() ? 1 : 0, introT0 = null, play = null, raf = 0, last = 0, gain = 1, drag = null, ringAt = [0, 0], axesKey = '', said = -1, pause = 0;
+
+  const r2 = x => Math.round(x * 100) / 100;
+  function set(el, attrs) { for (const k in attrs) el.setAttribute(k, attrs[k]); }
+  const path = pts => 'M' + pts.map(p => r2(p[0]) + ' ' + r2(p[1])).join('L');
+  function view() {                                                         // the scale and the origin on the screen: the drawn view, at equal scales, in the middle of the plot
+    const b = D.v, s = Math.min((w - 2 * INSET) / (b[1] - b[0]), (h - 2 * INSET) / (b[3] - b[2]));
+    return { s: s, o: [PAD.l + w / 2 - s * (b[0] + b[1]) / 2, PAD.t + h / 2 + s * (b[2] + b[3]) / 2] };
+  }
+
+  // motion: every drawn quantity follows its target by exponential smoothing, and the loop stops at rest
+  function kick() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function follow(obj, key, to, eps) {
+    const d = to - obj[key];
+    if (gain >= 1 || Math.abs(d) <= eps) { obj[key] = to; return false; }
+    obj[key] += d * gain;
+    return true;
+  }
+  function frame(now) {
+    raf = 0;
+    const dt = Math.max(8, now - last);                                     // a late frame lands on the target
+    last = now;
+    let busy = false;
+    if (play) {
+      const x = ramp((now - play.t0) / 4000);
+      T.t = x;
+      slider.value = String(x);
+      if (x < 1) busy = true; else setPlay(false);
+      announce();
+    }
+    if (intro < 1) {
+      if (introT0 === null) introT0 = now;
+      intro = still() ? 1 : ramp((now - introT0) / 600);
+      if (intro < 1) busy = true;
+    }
+    gain = still() ? 1 : 1 - Math.exp(-dt / TAU);
+    if (follow(D, 't', T.t, 2e-4)) busy = true;
+    if (follow(D, 'm', T.m, 1e-3)) busy = true;
+    for (let i = 0; i < 4; i++) if (follow(D.v, i, T.v[i], 1e-3)) busy = true;
+    draw();
+    gain = 1;
+    if (busy) raf = requestAnimationFrame(frame);
+  }
+  function setPlay(on) {
+    play = on ? { t0: performance.now() } : null;
+    $('play-text').textContent = on ? 'Stop' : 'Play';
+    $('play-icon').setAttribute('d', on ? 'M1 1H9V9H1Z' : 'M2 0.5L9.5 5L2 9.5Z');
+    $('play').setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  function announce() {                                                     // the regime, for a screen reader
+    const k = regimeOf(T.g, lamOf(T.t, T.g, T.m), T.m);
+    if (k === said) return;
+    said = k;
+    const words = ['unclipped, the gradient step', 'one coordinate clipped', 'the LMO step'][k];
+    $('status').textContent = words;
+    slider.setAttribute('aria-valuetext', words);
+  }
+
+  function fitFrame() {                                                     // on the same origin the figure sets the height of its own frame
+    try {
+      const fe = window.frameElement;
+      if (!fe) return;
+      const need = Math.ceil($('wrap').getBoundingClientRect().bottom + (window.scrollY || 0) + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0));
+      if (Math.abs(window.innerHeight - need) <= 1) return;
+      const border = getComputedStyle(fe).boxSizing === 'border-box' ? fe.offsetHeight - fe.clientHeight : 0;
+      fe.style.height = (need + border) + 'px';
+    } catch (err) { /* cross-origin: the height of the frame stays as the page sets it */ }
+  }
+  function layout() {                                                       // one unit of the drawing is one CSS pixel
+    const total = TOTAL + Math.round(0.6 * clamp((wrap.clientWidth || 400) - 876, 0, 200));   // wider than 876 px: a taller plot, 623 px in all in a frame of 1072 px
+    const under = wrap.getBoundingClientRect().bottom - fig.getBoundingClientRect().bottom;   // the legend, and in the narrow layout the controls, with the gaps above them
+    const beside = fig.clientWidth < wrap.clientWidth - 100;                // the controls are a column beside the plot
+    H = Math.floor(beside ? clamp(0.7 * fig.clientWidth, 240, 580) : clamp(total - 16 - under, 240, 580));   // beside: the plot keeps its proportions, else 8 px above and below
+    fig.style.height = H + 'px';
+    W = Math.max(200, fig.clientWidth || 400);
+    w = W - PAD.l - PAD.r;
+    h = H - PAD.t - PAD.b;
+    set(svg, { viewBox: '0 0 ' + W + ' ' + H });
+    set($('clip-rect'), { x: PAD.l, y: PAD.t, width: w, height: h });
+    set($('xlabel'), { x: PAD.l + w, y: PAD.t + h + 33 });                  // the names of the axes sit outside the plot, at the open ends
+    set($('ylabel'), { x: 6, y: PAD.t - 7 });
+    wrap.style.setProperty('--side', h + 'px');                             // the column and the slider are as tall as the frame of the plot
+    const vs = slider.parentNode; wrap.style.setProperty('--len', (vs.clientHeight > 40 ? vs.clientHeight : vs.clientWidth) + 'px');   // the slider is laid along the height of its box
+    trackW = slider.clientWidth || 200;
+    axesKey = '';
+    fitFrame();
+  }
+
+  function draw() {
+    const g = D.g, m = D.m, lam = lamOf(D.t, g, m), k = intro, ek = 1 - Math.pow(1 - k, 3), V = view(), s = V.s, o = V.o;
+    const x0 = PAD.l, y0 = PAD.t, x1 = PAD.l + w, y1 = PAD.t + h;
+    const P = p => [o[0] + p[0] * s, o[1] - p[1] * s], at = p => 'translate(' + r2(p[0]) + ' ' + r2(p[1]) + ')';
+    const fp = P(freeOf(g, lam)), sp = P(stepOf(g, lam, m)), op = P(oracleOf(g, m));
+
+    // open axes
+    const key = [r2(o[0]), r2(o[1]), r2(s), W, H].join(' ');
+    if (key !== axesKey) {
+      axesKey = key;
+      let a = '<line class="axis" x1="' + x0 + '" y1="' + y1 + '" x2="' + x1 + '" y2="' + y1 + '"/><line class="axis" x1="' + x0 + '" y1="' + y0 + '" x2="' + x0 + '" y2="' + y1 + '"/>';
+      for (const t of ticksOf((x0 - o[0]) / s, (x1 - o[0]) / s)) {
+        const x = r2(o[0] + t * s), vis = r2(Math.min(ramp((x - x0 - 2) / 6), ramp((x1 - 2 - x) / 6)));
+        if (vis > 0) a += '<g opacity="' + vis + '"><line class="axis" x1="' + x + '" y1="' + y1 + '" x2="' + x + '" y2="' + (y1 + 4) + '"/><text class="tick" x="' + x + '" y="' + (y1 + 18) + '" text-anchor="middle">' + tickLabel(t) + '</text></g>';
+      }
+      for (const t of ticksOf((o[1] - y1) / s, (o[1] - y0) / s)) {
+        const y = r2(o[1] - t * s), vis = r2(Math.min(ramp((y - y0 - 2) / 6), ramp((y1 - 2 - y) / 6)));
+        if (vis > 0) a += '<g opacity="' + vis + '"><line class="axis" x1="' + (x0 - 4) + '" y1="' + y + '" x2="' + x0 + '" y2="' + y + '"/><text class="tick" x="' + (x0 - 8) + '" y="' + r2(y + 4) + '" text-anchor="end">' + tickLabel(t) + '</text></g>';
+      }
+      $('axes').innerHTML = a;
+    }
+
+    // the ball, and the path of the step travelled down to this weight
+    const outline = ballOutline(m, 24).map(P), travelled = cut(locus(g, m, 1 / lam).map(P), ek);
+    const tip = k < 1 ? travelled[travelled.length - 1] : sp;
+    const meet = ease3((18 - Math.hypot(tip[0] - op[0], tip[1] - op[1])) / 12), half = r2(4.5 + 5 * meet);   // the oracle grows into a frame around the step that reaches it
+    set($('ball'), { d: path(outline), opacity: r2(ramp(3 * k)) });
+    set($('trace'), { d: path(travelled) });
+    set($('origin'), { cx: r2(o[0]), cy: r2(o[1]) });
+
+    // the circle around the unconstrained minimiser through the step: no point of the ball lies inside it, so the step is the nearest point of the ball
+    const reachBall = Math.hypot(fp[0] - sp[0], fp[1] - sp[1]);
+    set($('near'), { cx: r2(fp[0]), cy: r2(fp[1]), r: r2(reachBall), opacity: r2(ramp((reachBall - 2) / 6) * ramp(2 * k - 1)) });
+
+    ringAt = fp;
+    set($('oracle-box'), { x: 0 - half, y: 0 - half, width: 2 * half, height: 2 * half });
+    set($('m-oracle'), { transform: at(op), opacity: r2(ramp(4 * k - 2)) });
+    set($('m-step'), { transform: at(tip), opacity: r2(ramp(4 * k)) });
+    set(handle, { transform: at(fp), opacity: r2(ramp(3 * k)) });
+
+    const lt = lam >= 10 ? lam.toFixed(0) : lam.toPrecision(2);         // the readout, formatted as in Figure 5
+    if ($('lam-out').textContent !== lt) $('lam-out').textContent = lt;
+    // the ticks along the slider, from its first end: the weights below which an entry of g / lambda, or its norm, passes 1 and the step is clipped
+    const bnd = boundsOf(g, m);
+    for (let i = 0; i < 2; i++) $('tick' + i).style.setProperty('--at', r2(THUMB / 2 + ramp(tOf(bnd[i], g, m)) * (trackW - THUMB)) + 'px');
+  }
+
+  // controls
+  slider.addEventListener('input', () => { if (play) setPlay(false); T.t = ramp(+slider.value || 0); announce(); kick(); });
+  $('play').addEventListener('click', () => {
+    if (play) { setPlay(false); return; }
+    if (still()) { T.t = 1; slider.value = '1'; announce(); kick(); return; }   // no sweep without motion: the end of it
+    T.t = 0; slider.value = '0';
+    setPlay(true);
+    kick();
+  });
+  document.querySelectorAll('input[name=ball]').forEach(el => el.addEventListener('change', () => {
+    if (!el.checked) return;
+    const lam = lamOf(T.t, T.g, T.m);                                       // the first end of the slider follows the ball: the weight stays
+    T.m = el.value === 'box' ? 1 : 0;
+    T.t = ramp(tOf(lam, T.g, T.m));
+    slider.value = String(T.t);
+    $('key-ball').setAttribute('rx', T.m ? '0' : '5.4');
+    announce();
+    kick();
+  }));
+
+  // drag the unconstrained minimiser, or move it with the arrow keys: this turns g and moves the weight, so that the point is where it is put.
+  // The norm of g stays: the picture depends on g only through its direction and lambda / |g|, and the range of the slider scales with |g|.
+  // The point stays in the view drawn now, and between the two ends of the slider.
+  // The point goes where it is put, without smoothing: g turns across the wedge round an axis in one move, and a g drawn on the way would pass through an entry near 0,
+  // where the last end of the slider, and with it the point, runs off to infinity.
+  // The view fits the whole range of the new g once the point is let go, or after a pause in the keys, not on every move, so the ball keeps its size while the point moves.
+  // One view for every g would hold the farthest unclipped step, about (5.9, 1.2) up to signs and order, and would draw the ball at a sixth of the height of the plot.
+  function setFree(q) {
+    const d = heading(q);
+    if (!d) return;
+    const V = view(), G = norm2(T.g), g = [0 - G * d[0], 0 - G * d[1]];
+    const box = [(PAD.l + INSET - V.o[0]) / V.s, (PAD.l + w - INSET - V.o[0]) / V.s, (V.o[1] - PAD.t - h + INSET) / V.s, (V.o[1] - PAD.t - INSET) / V.s];
+    const n = Math.min(norm2(q), reach(d, box));
+    T.g = g;
+    T.t = ramp(tOf(G / n, g, T.m));
+    D.g = g.slice();
+    D.t = T.t;
+    slider.value = String(T.t);
+    announce();
+    kick();
+  }
+  function reaim() { clearTimeout(pause); T.v = viewOf(T.g); kick(); }      // the view fits the new range
+  function toPlot(e) {
+    const box = svg.getBoundingClientRect();
+    return box.width && box.height ? [(e.clientX - box.left) * W / box.width, (e.clientY - box.top) * H / box.height] : null;
+  }
+  handle.addEventListener('pointerdown', e => {
+    const p = toPlot(e);
+    if (!p) return;
+    e.preventDefault();
+    if (play) setPlay(false);
+    clearTimeout(pause);
+    drag = [ringAt[0] - p[0], ringAt[1] - p[1]];
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
+    handle.classList.add('on');
+  });
+  handle.addEventListener('pointermove', e => {
+    const p = drag && toPlot(e);
+    if (!p) return;
+    const V = view();
+    setFree([(p[0] + drag[0] - V.o[0]) / V.s, (V.o[1] - p[1] - drag[1]) / V.s]);
+  });
+  const drop = () => { if (!drag) return; drag = null; handle.classList.remove('on'); reaim(); };
+  handle.addEventListener('pointerup', drop);
+  handle.addEventListener('pointercancel', drop);
+  handle.addEventListener('keydown', e => {
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    if (play) setPlay(false);
+    const f = freeOf(T.g, lamOf(T.t, T.g, T.m)), step = e.shiftKey ? 0.25 : 0.05, q = [f[0] + d[0] * step, f[1] + d[1] * step];
+    for (const i of [0, 1]) {                                               // across the narrow wedge round an axis that the point may not enter, in one step
+      const j = 1 - i;
+      if (d[i] && Math.sign(d[i]) !== Math.sign(f[i]) && Math.abs(q[i]) * R_MAX < Math.abs(q[j])) q[i] = Math.sign(d[i]) * Math.abs(q[j]) / R_MAX;
+    }
+    setFree(q);
+    clearTimeout(pause);
+    pause = setTimeout(reaim, 500);
+  });
+
+  // the first draw, the draw-in, and the reflow
+  function settle() { gain = 1; layout(); draw(); kick(); }
+  slider.value = String(T.t);
+  layout();
+  announce();
+  draw();
+  if (window.ResizeObserver) new ResizeObserver(settle).observe(controls);
+  window.addEventListener('resize', settle);
+  window.addEventListener('load', settle);
+  if (document.fonts) { document.fonts.addEventListener('loadingdone', settle); document.fonts.ready.then(settle); }   // the controls are measured again in the page's font
+  const finished = () => { intro = 1; D.g = T.g.slice(); D.t = T.t; D.m = T.m; D.v = T.v.slice(); gain = 1; draw(); };
+  if (!still() && window.IntersectionObserver) {                            // the picture draws in when it comes into view
+    let waited = false;
+    const io = new IntersectionObserver(entries => {
+      if (entries[entries.length - 1].isIntersecting) {
+        io.disconnect();
+        if (waited) { intro = 0; introT0 = null; draw(); }
+        kick();
+      } else if (!waited) { waited = true; finished(); }                    // out of view: the finished picture, until it is scrolled to
+    });
+    io.observe(fig);
+  } else kick();
+  setTimeout(() => { if (intro < 1 && introT0 === null) finished(); }, 1500);   // if no frame was ever delivered, show the finished picture
+})();
+</script>
+</body>
+</html>

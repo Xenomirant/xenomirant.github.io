@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixed parameters on a two-dimensional loss</title>
+<!-- Interactive figure.  Self-contained: no external scripts or data, the runs are computed here.
+     After the hero figure of Goh's "Why Momentum Really Works" (Distill, 2017): one wide panel with the whole path of one
+     method from a draggable start, and sliders with live readouts for its parameters.  A switch picks the method:
+       steepest descent (grey)                    w - eta grad f(w)
+       trust region (grey)                        w - eta grad f(w) / |grad f(w)|            (normalised GD)
+       regularised trust region (violet, as in Figure 4)  w - eta grad f(w) / max(lambda, |grad f(w)|) (gradient-norm clipping)
+     Each method keeps its own eta (and lambda) and opens at its default; Reset restores the defaults and the start.
+     Even iterates are filled and odd ones hollow, and the last (or the hovered) iterate is drawn larger.
+     Below the panel, a strip of f - f* on a log scale against the step, with the even and the odd steps as two tracks:
+     divergence, a two-point cycle and convergence read as rising, level and falling tracks, and a geometric rate as a line.
+     Hovering (or tapping) a step in the strip or an iterate in the panel marks it in both.  Only the orange handle at the start starts a drag.
+     Two losses:
+       rotated cosh     f(w) = cosh(a.w) + cosh(b.w), a and b orthogonal, a at 15 degrees, |a| = 1, |b| = 2: (L0, L1) = (4, 2)
+                        (the Hessian has the eigenvalues |a|^2 cosh(a.w) and |b|^2 cosh(b.w), and cosh <= 1 + |sinh|).
+                        Defaults: steepest descent eta = 1/L0 = 0.25, the trust regions eta = 1/L1 = 0.5, and
+                        lambda = 1.5 L0 eta = 3 (> L0 eta: a decrease at every step).
+                        All three methods are equivariant under rotations, so the angle only turns the picture.
+       factorisation    f(u, v) = (uv - 1)^2 / 2, not (L0, L1)-smooth on the plane (the curvature at the minimum (u, 1/u) is
+                        u^2 + 1/u^2); defaults eta = 0.4 and lambda = 0.8 (the clipped gradient step, of rate eta/lambda, is
+                        stable at minima of curvature below 2 lambda/eta = 4).
+     Ticks under the sliders mark where a method stops converging, with K the curvature at the minimum (L0 = 4 for the cosh,
+     2 at the flattest minimum of the factorisation).  Steepest descent: the step size above which it diverges from this
+     start (by bisection, it moves with the start) and 2/K, above which no minimum is stable (drawn shorter, on the factorisation
+     steepest descent may stay bounded above it without diverging).  Regularised trust region: the limit below which it converges from every start,
+     on both sliders, eta = asinh(lambda/2) on the cosh (the region where the step is not clipped has this width along b,
+     and a longer clipped step can jump across it and cycle) and eta = lambda (eta/lambda = 2/K) on the factorisation.
+     The trust region has no tick: its steps stay eta long, and it converges at no eta.
+     No text in the figure beyond the axes: the losses are in the caption, the parameters in the readouts of the sliders. -->
+<script>try { if (window.parent !== window && window.parent.document.documentElement) document.documentElement.classList.add('embedded'); } catch (e) {}</script>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1c1b22; --muted: #85828f; --hair: #d9d6e0; --paper: #ece8df;
+    --sd: #77747f; --tr: #77747f; --rtr: #5746d6; --drag: #e0620d;
+    --near: #cfced4; --far: #fbfbfc; --level: #a9a7b1;
+    --sans: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] { --bg: #07090c; --ink: #d9d4c7; --muted: #8a8780; --hair: #2a2d32; --paper: #161c24;
+    --sd: #9d9a92; --tr: #9d9a92; --rtr: #2fb8b0; --drag: #f6bd16; --near: #1b222b; --far: #0a0d11; --level: #3a3f46; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  html.embedded, html.embedded body { background: transparent; }
+  body { padding: 6px 0; color: var(--ink); font: 14px/1.45 var(--sans); -webkit-text-size-adjust: 100%; }
+  .wrap { max-width: 720px; margin: 0 auto; padding-left: 6px; }
+  /* from 620 px up the two sliders are vertical beside the panels, as tall as the upper panel, with the button under them, as in the other figures of the post, below 620 px they are rows under the panels */
+  .ctl label span { white-space: nowrap; }
+  @media (min-width: 620px) {
+    .wrap { max-width: 846px; padding-left: 0; }
+    .body { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 16px; align-items: start; }
+    .body .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; align-items: start; margin: 8px 0 0; }
+    .body .ctl { flex: none; max-width: none; align-items: flex-start; gap: 8px; }
+    .body .ctl label span { display: block; }
+    .body .ctl .track { width: 24px; height: var(--len, 300px); }
+    .body .ctl input[type=range] { position: absolute; left: 0; top: 0; width: var(--len, 300px); margin: 0; transform-origin: 0 0; transform: rotate(-90deg) translate(-100%, 0); touch-action: none; }
+    .body .ctl .mark { left: 17px; top: auto; width: 8px; height: 1.5px; margin-left: 0; margin-bottom: -0.75px; }
+    .body #eta-mark2 { width: 4px; height: 1.5px; }
+    .body #reset { grid-column: 1 / -1; justify-self: start; }
+  }
+  .head { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin: 0 0 8px; }
+  .fig { width: 100%; }
+  .fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .start-hit { touch-action: none; }
+  .seg b { font-weight: inherit; } .seg .short { display: none; }
+  #strip { margin-top: 2px; }
+  svg text { font: 12px var(--sans); fill: var(--ink); }
+  svg text.muted, svg text.tick { fill: var(--muted); }
+  svg text.tick { font-size: 11px; }
+  svg .i { font-style: italic; }
+  .frame { fill: none; stroke: var(--hair); }
+  .axis { stroke: var(--muted); stroke-width: 1; }
+  .grid { stroke: var(--hair); stroke-width: 1; }
+  .minima { fill: none; stroke: var(--ink); stroke-opacity: 0.7; stroke-width: 2; stroke-linecap: round; }   /* the minima: a star or a curve, in ink */
+  .opt { fill: var(--ink); stroke: var(--bg); stroke-width: 1.4; stroke-linejoin: round; pointer-events: none; }
+  .start-ring { cursor: grab; } .start-ring .halo { fill: none; stroke: var(--drag); stroke-opacity: 0.45; stroke-width: 1.5; }
+  .start-ring .disc { fill: var(--drag); } .start-ring .hand { fill: #fff; }   /* the handle of every draggable point of the post: orange, as in Distill */
+  .start-hit { fill: transparent; cursor: grab; }
+  .dragging .start-ring, .dragging .start-hit { cursor: grabbing; }
+  .seg-line { fill: none; stroke-linejoin: round; stroke-linecap: round; stroke-width: 1.5; stroke-opacity: 0.9; }
+  .seg-line.sd { stroke: var(--sd); } .seg-line.tr { stroke: var(--tr); } .seg-line.rtr { stroke: var(--rtr); }
+  .now { stroke: var(--bg); stroke-width: 1.5; }
+  .now.sd { fill: var(--sd); } .now.tr { fill: var(--tr); } .now.rtr { fill: var(--rtr); }
+  .mk { stroke-width: 1; }
+  .mk.sd { fill: var(--sd); stroke: var(--sd); } .mk.tr { fill: var(--tr); stroke: var(--tr); } .mk.rtr { fill: var(--rtr); stroke: var(--rtr); }
+  .mk.hollow, .now.hollow { fill: var(--bg); }
+  .now.hollow { stroke-width: 1.6; } .now.hollow.sd { stroke: var(--sd); } .now.hollow.tr { stroke: var(--tr); } .now.hollow.rtr { stroke: var(--rtr); }
+  .trk { fill: none; stroke-width: 0.9; stroke-opacity: 0.6; stroke-linejoin: round; }
+  .trk.sd { stroke: var(--sd); } .trk.tr { stroke: var(--tr); } .trk.rtr { stroke: var(--rtr); }
+  .cap.sd { fill: var(--sd); } .cap.tr { fill: var(--tr); } .cap.rtr { fill: var(--rtr); }
+  .tick-cur { stroke-width: 2.2; } .tick-cur.sd { stroke: var(--sd); } .tick-cur.tr { stroke: var(--tr); } .tick-cur.rtr { stroke: var(--rtr); }
+  .zero { stroke: var(--muted); stroke-width: 1; }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: 999px; }
+  .seg label { position: relative; }
+  .seg input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .seg span { display: block; padding: 2px 11px; border-radius: 999px; color: var(--muted); white-space: nowrap; transition: background-color 140ms ease-out, color 140ms ease-out; }
+  .seg input:checked + span { background: var(--paper); color: var(--ink); }
+  .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 22px; margin: 8px 0 0 40px; }
+  .ctl { display: flex; flex-direction: column; gap: 0; flex: 1 1 200px; max-width: 280px; }
+  .ctl label { font-size: 13px; color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .ctl .track { position: relative; }
+  .ctl input[type=range] { width: 100%; margin: 4px 0; accent-color: var(--muted); }
+  .ctl .mark { position: absolute; top: 19px; width: 1.5px; height: 8px; margin-left: -0.75px; background: var(--ink); opacity: 0.55; pointer-events: none; }
+  #eta-mark2 { height: 4px; }                          /* the fixed tick of steepest descent, at 2/K */
+  .ctl.off { opacity: 0.4; }
+  button { display: inline-flex; align-items: center; height: 24px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 999px;
+           background: var(--bg); color: var(--ink); font: inherit; line-height: 1; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 520px) { .controls { margin-left: 0; } .ctl { max-width: none; flex-basis: 100%; } #reset { margin-left: auto; }
+    .seg span { padding: 2px 9px; } .seg .long { display: none; } .seg .short { display: inline; } }
+  @media (prefers-reduced-motion: reduce) { .seg span { transition: none; } }
+</style>
+<script>
+// the theme, the background and the font of the embedding page, or the reader's system setting where the page cannot be read
+(function () {
+  'use strict';
+  const root = document.documentElement, media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  let host = null, state = '';
+  try { if (window.parent !== window && window.parent.document.documentElement) host = window.parent.document; } catch (e) { host = null; }
+  // the page's background, at the end of a transition that is running on it (the site fades its colours when the theme is toggled)
+  function hostBackground() {
+    const body = host.body;
+    if (!body) return '';
+    const fade = body.getAnimations ? body.getAnimations().find(a => a.transitionProperty === 'background-color') : null;
+    const frames = fade && fade.effect && fade.effect.getKeyframes ? fade.effect.getKeyframes() : [];
+    const c = frames.length ? frames[frames.length - 1].backgroundColor : host.defaultView.getComputedStyle(body).backgroundColor;
+    return !c || c === 'transparent' || /^rgba\(.*,\s*0\)$/.test(c) ? '' : c;
+  }
+  function apply() {
+    try {
+      const dark = host ? true : !!(media && media.matches);
+      const bg = host ? hostBackground() : '';
+      if (state === dark + bg) return;
+      state = dark + bg;
+      root.setAttribute('data-theme', dark ? 'dark' : 'light');
+      if (bg) root.style.setProperty('--bg', bg); else root.style.removeProperty('--bg');
+      document.dispatchEvent(new Event('figtheme'));
+    } catch (e) { /* the page went away */ }
+  }
+  if (host) {
+    const link = host.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"]');
+    if (link) { const copy = document.createElement('link'); copy.rel = 'stylesheet'; copy.href = link.href; document.head.appendChild(copy); }
+    let later = 0;
+    new MutationObserver(() => { apply(); clearTimeout(later); later = setTimeout(apply, 800); }).observe(host.documentElement, { attributes: true });
+    if (host.body) host.body.addEventListener('transitionend', e => { if (e.target === host.body) apply(); });
+  } else if (media) {
+    if (media.addEventListener) media.addEventListener('change', apply); else if (media.addListener) media.addListener(apply);
+  }
+  apply();
+})();
+</script>
+
+<script>
+// on the site every figure is drawn at once: the draw-in on first sight left the panels empty for a moment
+window.IntersectionObserver = class { constructor(cb) { this.cb = cb; } observe(el) { Promise.resolve().then(() => this.cb([{ isIntersecting: true, intersectionRatio: 1, target: el }], this)); } unobserve() {} disconnect() {} };
+// the site's own fonts: its @font-face rules are copied from the page around the figure
+try {
+  let css = '';
+  for (const sheet of parent.document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule' && /IBM Plex Mono|Source Serif 4/.test(r.style.fontFamily))
+      css += r.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, sheet.href || parent.document.baseURI).href + '")');
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+} catch (e) {}
+</script>
+<style>
+:root, :root[data-theme="dark"] { --sans: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; --math: 'Source Serif 4 Variable', Georgia, serif; }
+body { padding-left: 0 !important; padding-right: 0 !important; font-family: var(--sans) !important; font-size: 11.5px !important; letter-spacing: 0.01em; }
+body > .wrap, body > .fig { margin-left: 0 !important; margin-right: auto !important; }
+svg text { font-family: var(--sans) !important; font-size: 11px !important; }
+svg text.math, svg text .i, svg tspan[font-style="italic"], i { font-family: var(--math) !important; }
+svg text.math { font-size: 13px !important; }
+button, .seg, .seg span, .stat { border-radius: 2px !important; }
+button, .seg span, .seg label { font-size: 11px !important; letter-spacing: 0.02em; }
+button { background: transparent !important; }
+button:hover { border-color: var(--drag) !important; color: var(--drag) !important; }
+.seg input:checked + span, .seg [aria-pressed="true"], .seg .on { background: transparent !important; color: var(--drag) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drag) 55%, transparent); }
+.stat .lab, .ctl label, .key, .legend { font-size: 10.5px !important; letter-spacing: 0.02em; }
+.stat .lab { white-space: normal !important; line-height: 14px !important; }
+.stat .val { font-size: 17px !important; line-height: 22px !important; font-weight: 400 !important; }
+input[type=range] { -webkit-appearance: none !important; appearance: none !important; height: 22px !important; background: transparent !important; cursor: pointer; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+input[type=range]:disabled { opacity: 0.35; }
+@media (min-width: 620px) { .wrap > .body { grid-template-columns: minmax(0, 1fr) 132px !important; } }   /* Figure 3: room for the mono labels of its two sliders */
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="head">
+  <div class="seg" role="radiogroup" aria-label="Loss">
+    <label><input type="radio" name="fn" value="cosh" checked autocomplete="off"><span>Rotated cosh</span></label>
+    <label><input type="radio" name="fn" value="fact" autocomplete="off"><span>Factorisation</span></label>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Method">
+    <label><input type="radio" name="me" value="sd" autocomplete="off"><span>Steepest descent</span></label>
+    <label><input type="radio" name="me" value="tr" autocomplete="off"><span>Trust region</span></label>
+    <label><input type="radio" name="me" value="rtr" checked autocomplete="off"><span><b class="long">Regularised trust region</b><b class="short">Regularised</b></span></label>
+  </div>
+</div>
+<div class="body">
+<div class="fig">
+  <svg id="land" viewBox="0 0 720 444" role="img" aria-label="The path of the chosen method on the level sets of the loss. Drag the orange handle to move the start."></svg>
+  <svg id="strip" viewBox="0 0 720 116" role="img" aria-label="The loss above its minimum against the step, on a logarithmic scale, even and odd steps as two tracks"></svg>
+</div>
+<div class="controls">
+  <div class="ctl" id="ctl-eta"><label for="eta"><span>Step size</span> <span id="eta-lab">η = 0.50</span></label>
+    <div class="track"><input id="eta" type="range" min="0" max="1000" step="1"><i class="mark" id="eta-mark" aria-hidden="true"></i><i class="mark" id="eta-mark2" aria-hidden="true"></i></div></div>
+  <div class="ctl" id="ctl-lam"><label for="lam"><span>Weight</span> <span id="lam-lab">λ = 3.0</span></label>
+    <div class="track"><input id="lam" type="range" min="0" max="1000" step="1"><i class="mark" id="lam-mark" aria-hidden="true"></i></div></div>
+  <button id="reset" type="button">Reset</button>
+</div>
+</div>
+<p class="sr" id="status" aria-live="polite"></p>
+</div>
+<script>
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1], nrm = p => Math.hypot(p[0], p[1]);
+  function el(tag, attrs, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  const minus = v => v < 0 ? '−' + (-v) : String(v);
+  const HAND = 'M23 5.5V20c0 2.2-1.8 4-4 4h-7.3c-1.08 0-2.1-.43-2.85-1.19L1 14.83s1.26-1.23 1.3-1.25c.22-.19.49-.29.79-.29.22 0 .42.06.6.16.04.01 4.31 2.46 4.31 2.46V4c0-.83.67-1.5 1.5-1.5S11 3.17 11 4v7h1V1.5c0-.83.67-1.5 1.5-1.5S15 .67 15 1.5V11h1V2.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V11h1V5.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5z';   // an open hand, 24 x 24
+
+  // the losses, with f - f* computed without cancellation (cosh x - 1 = 2 sinh^2(x/2)) and the default parameters
+  const th = Math.PI / 12, AH = [Math.cos(th), Math.sin(th)], BH = [-Math.sin(th), Math.cos(th)], NB = 2;
+  const sh2 = x => 2 * Math.sinh(x / 2) ** 2;
+  const COSH = {
+    f: w => sh2(dot(AH, w)) + sh2(NB * dot(BH, w)),
+    g: w => { const s = Math.sinh(dot(AH, w)), r = NB * Math.sinh(NB * dot(BH, w)); return [s * AH[0] + r * BH[0], s * AH[1] + r * BH[1]]; },
+    box: [-1.6, 4.2, -1.3, 2.204], xt: [-1, 0, 1, 2, 3, 4], yt: [-1, 0, 1, 2], axes: [['w', '1'], ['w', '2']],
+    w0: [3.2 * AH[0] + 1.1 * BH[0], 3.2 * AH[1] + 1.1 * BH[1]],     // a.w = 3.2, b.w = 2.2
+    T: 80, K: 4,                                                   // the curvature at the minimum, L0
+    // the regularised trust region converges from every start iff eta < asinh(lambda/2), the width along b of the region where
+    // the step is not clipped (a longer clipped step can jump across it and cycle), which is below eta = 2 lambda/K as asinh x < x
+    rtr: { eta: lam => Math.asinh(lam / 2), lam: eta => 2 * Math.sinh(eta) },
+    def: { sd: { eta: 0.25 }, tr: { eta: 0.5 }, rtr: { eta: 0.5, lam: 3 } },
+  };
+  const FACT = {
+    f: w => 0.5 * (w[0] * w[1] - 1) ** 2,
+    g: w => { const e = w[0] * w[1] - 1; return [e * w[1], e * w[0]]; },
+    box: [0.35, 3.75, -0.33, 1.724], xt: [1, 2, 3], yt: [0, 1], axes: [['u'], ['v']],
+    w0: [3.3, 0.1],
+    T: 100, K: 2,                                                  // the curvature at the flattest minimum (1, 1)
+    rtr: { eta: lam => lam, lam: eta => eta },                    // eta/lambda < 2/K, the gradient step stable at (1, 1)
+    def: { sd: { eta: 0.4 }, tr: { eta: 0.4 }, rtr: { eta: 0.4, lam: 0.8 } },
+  };
+  const FNS = { cosh: COSH, fact: FACT };
+  const METHODS = {
+    sd: { name: 'Steepest descent', step: (p, g, n) => [p.eta * g[0], p.eta * g[1]] },
+    tr: { name: 'Trust region', step: (p, g, n) => [p.eta * g[0] / n, p.eta * g[1] / n] },
+    rtr: { name: 'Regularised trust region', step: (p, g, n) => [p.eta * g[0] / Math.max(p.lam, n), p.eta * g[1] / Math.max(p.lam, n)] },
+  };
+  function run() {
+    const ws = [], m = METHODS[me], p = P[me];
+    let w = w0.slice(), end = 'none';
+    for (let t = 0; t <= F.T; t++) {
+      const v = F.f(w);
+      ws.push(w);
+      if (!isFinite(v) || v > 1e6) { end = 'diverged'; break; }
+      const g = F.g(w), n = nrm(g);
+      if (n === 0) break;
+      const d = m.step(p, g, n);
+      w = [w[0] - d[0], w[1] - d[1]];
+    }
+    return { ws, end, f: ws.map(F.f) };
+  }
+
+  // state: the loss, the method, the parameters of each method, the start, the run and the hovered step
+  let F, me = 'rtr', P, w0, R, hov = null;
+
+  // the panel: the box of the loss on [X0, X1] x [Y0, Y1], with the same scale on both axes.  The drawing is as many units
+  // wide as the frame has pixels (from 320 to 720), so that its text keeps its size on narrow screens.
+  const X0 = 40, Y0 = 4, ASP = 672 / 406;
+  let VW = 720, X1 = 712, Y1 = 410;
+  const lx = x => X0 + (X1 - X0) * (x - F.box[0]) / (F.box[1] - F.box[0]);
+  const ly = y => Y1 - (Y1 - Y0) * (y - F.box[2]) / (F.box[3] - F.box[2]);
+  const ux = X => F.box[0] + (F.box[1] - F.box[0]) * (X - X0) / (X1 - X0);
+  const uy = Y => F.box[2] + (F.box[3] - F.box[2]) * (Y1 - Y) / (Y1 - Y0);
+  const inside = w => w[0] >= F.box[0] && w[0] <= F.box[1] && w[1] >= F.box[2] && w[1] <= F.box[3];
+  const land = $('land'), strip = $('strip');
+  land.innerHTML = `<defs><clipPath id="pane"><rect id="pane-rect" x="${X0}" y="${Y0}"></rect></clipPath></defs>`;
+  const L = {};
+  for (const k of ['shade', 'frame', 'path', 'opt', 'handle']) {
+    L[k] = el(k === 'shade' ? 'image' : 'g', k === 'path' ? { 'clip-path': 'url(#pane)' } : {});
+    land.appendChild(L[k]);
+  }
+  L.shade.setAttribute('preserveAspectRatio', 'none');
+  const S = { frame: el('g', {}), marks: el('g', {}) };
+  strip.appendChild(S.frame); strip.appendChild(S.marks);
+
+  function hex(c) { c = c.trim(); return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); }
+  function shade() {                                     // log10(f - f*) as a smooth grey, with a level line every half decade
+    const cs = getComputedStyle(document.documentElement);
+    const near = hex(cs.getPropertyValue('--near')), far = hex(cs.getPropertyValue('--far')), lev = hex(cs.getPropertyValue('--level'));
+    const NX = 640, NY = Math.round(NX * (Y1 - Y0) / (X1 - X0)), cv = document.createElement('canvas'); cv.width = NX; cv.height = NY;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(NX, NY), z = new Float32Array(NX * NY);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const x = F.box[0] + (F.box[1] - F.box[0]) * (i + 0.5) / NX, y = F.box[3] - (F.box[3] - F.box[2]) * (j + 0.5) / NY;
+      z[j * NX + i] = Math.log10(F.f([x, y]) + 1e-12);
+    }
+    const sorted = Array.from(z).sort((a, b) => a - b);
+    const lo = Math.max(-4, sorted[Math.floor(0.01 * sorted.length)]), hi = sorted[Math.floor(0.99 * sorted.length)];
+    const band = v => Math.floor(2 * Math.max(v, lo));
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const v = z[j * NX + i], s = Math.min(1, Math.max(0, (v - lo) / (hi - lo))) ** 0.8, k = 4 * (j * NX + i);
+      const b = band(v), edge = (i + 1 < NX && band(z[j * NX + i + 1]) !== b) || (j + 1 < NY && band(z[(j + 1) * NX + i]) !== b);
+      for (let c = 0; c < 3; c++) {
+        const base = near[c] + (far[c] - near[c]) * s;
+        img.data[k + c] = Math.round(edge ? 0.45 * base + 0.55 * lev[c] : base);
+      }
+      img.data[k + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    L.shade.setAttribute('href', cv.toDataURL());
+  }
+  function label(spec, attrs) {                          // [text, kind]: kind 'i' italic, 'sub' subscript, 'sup' superscript
+    const tx = el('text', Object.assign({ class: 'muted' }, attrs));
+    for (const [s, k] of spec) {
+      if (k === 'i') tx.appendChild(el('tspan', { class: 'i' }, s));
+      else if (k === 'sub') tx.appendChild(el('tspan', { dy: 3, 'font-size': 9 }, s));
+      else if (k === 'sup') { tx.appendChild(el('tspan', { dy: -4, 'font-size': 9 }, s)); tx.appendChild(el('tspan', { dy: 4 }, '')); }
+      else tx.appendChild(el('tspan', {}, s));
+    }
+    return tx;
+  }
+  const axisSpec = a => a[1] ? [[a[0], 'i'], [a[1], 'sub']] : [[a[0], 'i']];
+  function frame() {
+    const G = L.frame;
+    G.textContent = ''; L.opt.textContent = '';
+    G.appendChild(el('rect', { class: 'frame', x: X0, y: Y0, width: X1 - X0, height: Y1 - Y0 }));
+    if (F === FACT) {
+      const p = [];
+      for (let k = 0; k <= 200; k++) { const x = 1 / F.box[3] + (F.box[1] - 1 / F.box[3]) * k / 200; p.push(lx(x).toFixed(1) + ',' + ly(1 / x).toFixed(1)); }
+      G.appendChild(el('polyline', { class: 'minima', points: p.join(' '), 'clip-path': 'url(#pane)' }));
+    } else {
+      const st = [];                                     // a five-pointed star at the minimum, over the path, so that it shows at convergence
+      for (let k = 0; k < 10; k++) { const r = k % 2 ? 3.8 : 9, t = Math.PI * k / 5; st.push((lx(0) + r * Math.sin(t)).toFixed(1) + ',' + (ly(0) - r * Math.cos(t)).toFixed(1)); }
+      L.opt.appendChild(el('polygon', { class: 'opt', points: st.join(' ') }));
+    }
+    for (const v of F.xt) G.appendChild(el('text', { class: 'tick', x: lx(v), y: Y1 + 14, 'text-anchor': 'middle' }, minus(v)));
+    for (const v of F.yt) G.appendChild(el('text', { class: 'tick', x: X0 - 6, y: ly(v) + 4, 'text-anchor': 'end' }, minus(v)));
+    G.appendChild(label(axisSpec(F.axes[0]), { x: (X0 + X1) / 2, y: Y1 + 28, 'text-anchor': 'middle' }));
+    G.appendChild(label(axisSpec(F.axes[1]), { 'text-anchor': 'middle', transform: `translate(14 ${(Y0 + Y1) / 2}) rotate(-90)` }));
+  }
+
+  // the step drawn larger: the hovered one if the run reaches it, else the last
+  const mark = () => { const n = R.ws.length - 1; return hov == null ? n : hov <= n ? hov : -1; };
+  function drawPath() {
+    const G = L.path;
+    G.textContent = '';
+    const n = R.ws.length - 1;
+    const P = s => [lx(R.ws[s][0]), ly(R.ws[s][1])];
+    const pts = [];                                      // the whole path under the clip; a far point is pulled in along its segment
+    for (let s = 0; s <= n; s++) {
+      let p = P(s);
+      if (!isFinite(p[0]) || !isFinite(p[1])) break;
+      const q = pts[pts.length - 1], m = q ? Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) : 0;
+      if (m > 1e4) p = [q[0] + (p[0] - q[0]) * 1e4 / m, q[1] + (p[1] - q[1]) * 1e4 / m];
+      pts.push(p);
+      if (m > 1e4) break;
+    }
+    if (pts.length > 1) G.appendChild(el('polyline', { class: 'seg-line ' + me, points: pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') }));
+    for (let s = 1; s <= n; s++) {                       // even steps filled, odd steps hollow
+      if (!inside(R.ws[s])) continue;
+      const p = P(s);
+      G.appendChild(el('circle', { class: 'mk ' + me + (s % 2 ? ' hollow' : ''), cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: 2.2 }));
+    }
+    const k = mark();
+    if (k >= 0 && inside(R.ws[k])) { const p = P(k); G.appendChild(el('circle', { class: 'now ' + me, cx: p[0], cy: p[1], r: 5 })); }
+    const H = L.handle;
+    H.textContent = '';
+    const X = lx(w0[0]), Y = ly(w0[1]);
+    H.appendChild(el('circle', { class: 'start-hit', cx: X, cy: Y, r: grab() }));
+    const hd = el('g', { class: 'start-ring', transform: `translate(${X} ${Y})` });   // the handle: an orange disc with a hand, in a halo
+    hd.appendChild(el('circle', { class: 'halo', r: 12.5 })); hd.appendChild(el('circle', { class: 'disc', r: 9 }));
+    hd.appendChild(el('path', { class: 'hand', d: HAND, transform: 'translate(-5.3 -5.7) scale(0.455)' }));
+    H.appendChild(hd);
+  }
+
+  // the strip: log10(f - f*) from FL to TOP against the step, on [SX0, SX1] x [R0, R1]
+  const SX0 = 40, R0 = 6, R1 = 90, FL = -10, TOP = 4;
+  let SX1 = 712;
+  const sx = s => SX0 + 4 + (SX1 - SX0 - 8) * s / F.T;
+  const sy = v => R1 - (R1 - R0) * Math.min(1, (Math.log10(v) - FL) / (TOP - FL));
+  const sup = d => String(d).replace('-', '⁻').replace(/\d/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]);
+  function stripFrame() {
+    const G = S.frame;
+    G.textContent = '';
+    G.appendChild(el('line', { class: 'zero', x1: SX0, y1: R1, x2: SX1, y2: R1 }));
+    for (const d of [TOP, 0, FL]) G.appendChild(el('text', { class: 'tick', x: SX0 - 6, y: sy(10 ** d) + 4, 'text-anchor': 'end' }, d ? '10' + sup(d) : '1'));
+    for (const s of [0, F.T]) G.appendChild(el('text', { class: 'tick', x: sx(s), y: R1 + 14, 'text-anchor': 'middle' }, String(s)));
+    const xl = el('text', { class: 'muted', x: (SX0 + SX1) / 2, y: R1 + 14, 'text-anchor': 'middle' }, 'step ');
+    xl.appendChild(el('tspan', { class: 'i' }, 't'));
+    G.appendChild(xl);
+    G.appendChild(label([['f', 'i'], [' − '], ['f', 'i'], ['∗', 'sup']], { 'text-anchor': 'middle', transform: `translate(10 ${(R0 + R1) / 2}) rotate(-90)` }));
+  }
+  function drawStrip() {
+    const G = S.marks;
+    G.textContent = '';
+    const fs = R.f, n = fs.length - 1, k = mark(), lo = 10 ** FL, hi = 10 ** TOP;
+    for (const par of [0, 1]) {                          // a track through the even steps, then one through the odd steps
+      let seg = [];
+      const flush = () => { if (seg.length > 1) G.appendChild(el('polyline', { class: 'trk ' + me, points: seg.join(' ') })); seg = []; };
+      for (let s = par; s <= n; s += 2) {
+        const v = fs[s];
+        if (!(v > lo)) { flush(); continue; }           // below the floor: the track ends
+        if (!(v <= hi)) { flush(); break; }               // above the range: a cap, drawn below
+        seg.push(sx(s).toFixed(1) + ',' + sy(v).toFixed(1));
+      }
+      flush();
+    }
+    fs.forEach((v, s) => {
+      if (!(v > lo) || !(v <= hi)) return;
+      const cur = hov != null && s === k;
+      G.appendChild(el('circle', { class: (cur ? 'now ' : 'mk ') + me + (s % 2 ? ' hollow' : ''), cx: sx(s).toFixed(1), cy: sy(v).toFixed(1), r: cur ? 4.2 : 2 }));
+    });
+    const over = fs.findIndex(v => !(v <= hi));
+    if (over >= 0) {                                     // the first step above the range: a small triangle at the top edge
+      const x = sx(over);
+      G.appendChild(el('path', { class: 'cap ' + me, d: `M${x - 4} ${R0}L${x + 4} ${R0}L${x} ${R0 - 6}Z` }));
+    }
+    if (hov != null && k >= 0 && !(fs[k] > lo)) G.appendChild(el('line', { class: 'tick-cur ' + me, x1: sx(k), y1: R1 - 5, x2: sx(k), y2: R1 }));
+    if (hov != null && k >= 0 && !(fs[k] <= hi)) G.appendChild(el('line', { class: 'tick-cur ' + me, x1: sx(k), y1: R0, x2: sx(k), y2: R0 + 6 }));
+  }
+
+  // the sliders: eta on a log scale from 0.02 to 2, lambda from 0.05 to 50, with the readouts above them
+  const SL = { eta: [0.02, 2], lam: [0.05, 50] };
+  const toV = (key, u) => SL[key][0] * (SL[key][1] / SL[key][0]) ** (u / 1000);
+  const toU = (key, v) => Math.round(1000 * Math.log(v / SL[key][0]) / Math.log(SL[key][1] / SL[key][0]));
+  const fmt = v => v >= 10 ? v.toFixed(0) : v.toPrecision(2);
+  function syncControls() {
+    const p = P[me];
+    $('eta').value = toU('eta', p.eta);
+    $('eta-lab').textContent = 'η = ' + fmt(p.eta);
+    const on = me === 'rtr';
+    $('ctl-lam').classList.toggle('off', !on);
+    $('lam').disabled = !on;
+    const lam = on ? p.lam : P.rtr.lam;
+    $('lam').value = toU('lam', lam);
+    $('lam-lab').textContent = 'λ = ' + fmt(lam);
+    // the ticks mark where the method stops converging.  Steepest descent: the step size above which it diverges from this
+    // start (by bisection), and 2/K, above which no minimum is stable, since every minimum has curvature at least K.
+    // The regularised trust region: the limit of F.rtr below which it converges from every start, on both sliders.
+    place('eta-mark', 'eta', me === 'sd' ? sdLimit() : me === 'rtr' ? F.rtr.eta(p.lam) : null);
+    place('eta-mark2', 'eta', me === 'sd' ? 2 / F.K : null);
+    place('lam-mark', 'lam', on ? F.rtr.lam(p.eta) : null);
+  }
+  function place(id, key, v) {
+    const mk = $(id), u = v == null ? -1 : Math.log(v / SL[key][0]) / Math.log(SL[key][1] / SL[key][0]);
+    if (!(u >= 0 && u <= 1)) { mk.style.display = 'none'; return; }
+    const w = $(key).offsetWidth, thumb = 16;
+    mk.style.display = 'block';
+    const at = (thumb / 2 + u * (w - thumb)) + 'px', up = window.matchMedia('(min-width: 620px)').matches;   // beside the panels the sliders are vertical
+    mk.style.left = up ? '' : at; mk.style.bottom = up ? at : '';
+  }
+  function blows(eta) {                                  // steepest descent from w0 leaves every bound within 400 steps
+    let w = w0.slice();
+    for (let t = 0; t < 400; t++) {
+      const v = F.f(w);
+      if (!(v <= 1e6)) return true;
+      const g = F.g(w);
+      w = [w[0] - eta * g[0], w[1] - eta * g[1]];
+    }
+    return false;
+  }
+  function sdLimit() {                                   // the smallest diverging step size, on the log scale of the slider
+    let lo = Math.log(SL.eta[0]), hi = Math.log(SL.eta[1]);
+    if (!blows(SL.eta[1])) return null;
+    if (blows(SL.eta[0])) return SL.eta[0];
+    for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; if (blows(Math.exp(m))) hi = m; else lo = m; }
+    return Math.exp(hi);
+  }
+  function fate() {                                      // for screen readers only
+    if (R.end === 'diverged') return 'diverges at step ' + (R.ws.length - 1);
+    return 'has the loss ' + Math.max(0, R.f[R.f.length - 1]).toPrecision(2) + ' above its minimum at step ' + (R.ws.length - 1);
+  }
+  function draw() { drawPath(); drawStrip(); }
+  let said = 0;
+  function compute() {
+    R = run(); draw(); syncControls();
+    clearTimeout(said);                                  // announced once the reader pauses
+    said = setTimeout(() => {
+      const s = METHODS[me].name + ' from (' + w0.map(x => x.toFixed(2)).join(', ') + ') ' + fate() + '.';
+      if ($('status').textContent !== s) $('status').textContent = s;
+    }, 400);
+  }
+  function defaults() { P = JSON.parse(JSON.stringify(F.def)); w0 = F.w0.slice(); }
+  function layout() {
+    VW = Math.max(320, Math.min(720, Math.round(land.parentNode.clientWidth) || 720));
+    X1 = SX1 = VW - 8; Y1 = Y0 + Math.round((X1 - X0) / ASP);
+    land.setAttribute('viewBox', `0 0 ${VW} ${Y1 + 34}`); strip.setAttribute('viewBox', `0 0 ${VW} 116`);
+    $('pane-rect').setAttribute('width', X1 - X0); $('pane-rect').setAttribute('height', Y1 - Y0);
+    L.shade.setAttribute('x', X0); L.shade.setAttribute('y', Y0); L.shade.setAttribute('width', X1 - X0); L.shade.setAttribute('height', Y1 - Y0);
+  }
+  function redraw() { layout(); frame(); stripFrame(); compute(); }
+  function setFn(name) { F = FNS[name]; defaults(); hov = null; layout(); shade(); redraw(); }
+
+  // dragging the start: only from the handle
+  const user = (svg, ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  const clampP = q => [Math.min(X1 - 6, Math.max(X0, q.x)),   // the handle stays inside the frame
+                       Math.min(Y1, Math.max(Y0, q.y))];
+  const grab = () => VW < 520 ? 22 : 16;                 // the radius of the handle's target
+  let dragging = false;
+  land.addEventListener('pointerdown', ev => {
+    const [X, Y] = clampP(user(land, ev));
+    if ((X - lx(w0[0])) ** 2 + (Y - ly(w0[1])) ** 2 > grab() ** 2) { nearest(ev); return; }   // away from the handle: mark a step
+    setHov(null); dragging = true; land.classList.add('dragging'); land.setPointerCapture(ev.pointerId);
+  });
+  land.addEventListener('pointermove', ev => {
+    if (!dragging) { nearest(ev); return; }
+    const [X, Y] = clampP(user(land, ev));
+    w0 = [ux(X), uy(Y)]; compute();
+  });
+  const end = () => { dragging = false; land.classList.remove('dragging'); };
+  land.addEventListener('pointerup', end); land.addEventListener('pointercancel', end);
+
+  // hovering: an iterate of the path, or a step in the strip
+  function setHov(s) { if (s !== hov) { hov = s; draw(); } }
+  function nearest(ev) {
+    const q = user(land, ev);
+    let best = null, bd = 100;                           // within 10 units of an iterate
+    for (let s = 1; s < R.ws.length; s++) {
+      const w = R.ws[s];
+      if (!inside(w)) continue;
+      const d = (lx(w[0]) - q.x) ** 2 + (ly(w[1]) - q.y) ** 2;
+      if (d < bd) { bd = d; best = s; }
+    }
+    setHov(best);
+  }
+  land.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && !dragging) setHov(null); });   // a tap keeps its mark
+  const atStep = ev => {
+    const s = Math.round((user(strip, ev).x - SX0 - 4) / (SX1 - SX0 - 8) * F.T);
+    setHov(s >= 0 && s <= F.T ? s : null);
+  };
+  strip.addEventListener('pointermove', atStep);
+  strip.addEventListener('pointerdown', atStep);
+  strip.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') setHov(null); });
+
+  // the controls
+  $('eta').addEventListener('input', e => { P[me].eta = toV('eta', +e.target.value); compute(); });
+  $('lam').addEventListener('input', e => { P.rtr.lam = toV('lam', +e.target.value); compute(); });
+  $('reset').addEventListener('click', () => { defaults(); hov = null; compute(); });
+  document.querySelectorAll('input[name="me"]').forEach(r => r.addEventListener('change', () => { me = r.value; hov = null; compute(); }));
+  document.querySelectorAll('input[name="fn"]').forEach(r => r.addEventListener('change', () => setFn(r.value)));
+  document.addEventListener('figtheme', () => { if (F) shade(); });
+  window.addEventListener('resize', () => {
+    if (!F) return;
+    const w = Math.max(320, Math.min(720, Math.round(land.parentNode.clientWidth) || 720));
+    sideLen();
+    if (w !== VW) redraw(); else syncControls();
+  });
+  // the vertical sliders are as tall as the upper panel, less their labels
+  function sideLen() { const h = land.getBoundingClientRect().height; if (h) document.documentElement.style.setProperty('--len', Math.max(120, Math.round(h - 62)) + 'px'); }
+  sideLen();
+  me = document.querySelector('input[name="me"]:checked').value;
+  setFn(document.querySelector('input[name="fn"]:checked').value);
+})();
+</script>
+<script>
+(function () {
+  'use strict';
+  let iframe = null;
+  try { iframe = window.frameElement; } catch (e) { iframe = null; }
+  if (!iframe) return;
+  document.documentElement.style.overflow = 'hidden';
+  function fit() {
+    try {
+      const h = Math.ceil(document.body.getBoundingClientRect().bottom + window.scrollY);
+      if (Math.abs(window.innerHeight - h) <= 1) return;
+      iframe.style.height = h + 'px';
+    } catch (e) { /* the page went away */ }
+  }
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body); else window.addEventListener('resize', fit);
+  fit();
+})();
+</script>
+</body>
+</html>

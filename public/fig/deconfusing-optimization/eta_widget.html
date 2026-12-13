@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final validation loss against the learning rate for each weight λ on CIFAR-10 and CIFAR-100</title>
+<!-- Interactive figure "Learning rate".  Self-contained: no external scripts or data.  Embedded in a same-origin page, it takes
+     the page's theme (data-theme on the page's <html>), background and Google Fonts stylesheet (Roboto); on its own it follows
+     prefers-color-scheme and the system fonts.
+     The data are the "eta" lists of figs/curves_data.json for the two CIFAR tasks: the losses rounded to 4 decimals,
+     the learning rates to 4 significant digits (the smallest one is 0.00037).
+     The figure fills the width of its frame.  Embedded on the same origin, it sets the height of its iframe to that of its content:
+     548 px at a frame width of 1072 px, 492 px at 776 px (and from 620 px up to about 940 px; two rows of three panels), and
+     743 px at 380 px and 686 px at 320 px (below 620 px; three rows of two taller panels, the names of the lines in a key of two rows under the control).
+     The iframe's height attribute, used before the script runs: 548. -->
+<script>try { if (window.parent !== window && window.parent.document.documentElement) document.documentElement.classList.add('embedded'); } catch (e) {}  /* embedded on the same origin: the page's own background shows through, also while the site fades it */</script>
+<style>
+  :root { color-scheme: light; --bg: #ffffff; --ink: #1c1b22; --muted: #85828f; --hair: #d9d6e0; --wash: #ecebf0;
+          --lam1: #b9cff0; --lam2: #84abe4; --step: #4f86d6;                                     /* the clipped levels: three steps from grey to ink (λ → 0 in --ink), each 3:1 or more on the background; λ = ∞ in --muted and dashed */
+          --muon: #5c5966;                                                      /* Muon: a darker neutral, dotted, its lowest loss a ring, apart from λ = ∞ and λ → 0 */
+          --shadow: #1c1b22; --shadow-o: 0.26; --tip-shadow: rgba(28, 27, 34, .12); }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #07090c; --ink: #d9d4c7; --muted: #8a8780; --hair: #2a2d32; --wash: #12171d;
+          --lam1: #1b6b67; --lam2: #25918b; --step: #2fb8b0;
+          --muon: #6f6c66;
+          --shadow: #000000; --shadow-o: 0.4; --tip-shadow: rgba(0, 0, 0, .35); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  html.embedded, html.embedded body { background: transparent; }
+  body { padding: 8px 10px; overflow-x: hidden; color: var(--ink); font: 13px/1.4 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  .math { font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  .mi { font-style: italic; }
+  html.sized { overflow: hidden; }   /* the frame takes the content's height: no scrollbar */
+  .fig { position: relative; }
+  #plot { display: block; width: 100%; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  text { font: 14px Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: var(--ink); }
+  text.math { font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  .bar { text-decoration: overline; text-decoration-thickness: 1px; }   /* σ̄: a combining macron sits off-centre in sans fonts */
+  text.tick { font-size: 13px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  text.title { font-size: 13px; fill: var(--muted); letter-spacing: .07em; }
+  text.on-line { font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+  .ln, .name { transition: opacity .12s ease-out; }
+  .ln path { transition: stroke-width .12s ease-out; }
+  .dim { opacity: .35; }
+  .ln.hot path { stroke-width: 3.2px; }
+  .hit { fill: transparent; pointer-events: none; outline: none; }
+  .hit:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+  #tip { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--bg); border: 1px solid var(--hair);
+         border-radius: 6px; padding: 6px 10px 7px; font-size: 12px; box-shadow: 0 2px 10px var(--tip-shadow); opacity: 0; visibility: hidden;
+         transition: opacity .12s ease-out, visibility 0s linear .12s; }
+  #tip.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+  #tip .task { color: var(--muted); letter-spacing: .07em; text-transform: uppercase; }
+  #tip .head i { display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; border-top: 2px solid; border-radius: 1px; }
+  #tip .head i.dots { border-top-style: dotted; }
+  #tip .head i.dash { border-top-style: dashed; }
+  #tip .row { display: flex; justify-content: space-between; gap: 14px; color: var(--muted); }
+  #tip .row span + span { font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; column-gap: 24px; min-height: 24px; margin-top: 2px; }
+  .key { display: flex; flex-wrap: wrap; column-gap: 16px; }   /* the names of the lines where no panel has room for them */
+  .key > span { display: flex; align-items: center; height: 24px; white-space: nowrap; }
+  .key svg { flex: none; margin-right: 6px; }
+  .switch { position: relative; display: flex; align-items: center; gap: 7px; height: 24px; white-space: nowrap; }
+  .switch input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .switch i { position: relative; flex: none; width: 28px; height: 16px; border: 1px solid var(--hair); border-radius: 999px; background: var(--bg);
+              transition: background-color 140ms ease-out; }
+  .switch i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted);
+                     transition: transform 140ms ease-out, background-color 140ms ease-out; }
+  .switch span { color: var(--muted); transition: color 140ms ease-out; }
+  .switch input:checked + i { background: var(--wash); }
+  .switch input:checked + i::after { transform: translateX(12px); background: var(--ink); }
+  .switch input:checked ~ span { color: var(--ink); }
+  .switch input:focus-visible + i { outline: 2px solid var(--ink); outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { .ln, .ln path, .name, #tip, #tip.on, .switch i, .switch i::after, .switch span { transition: none; } }
+</style>
+<script>
+// the theme: the embedding page's data-theme and background when it can be read (same origin), else prefers-color-scheme.
+// A change sets data-theme (and with it color-scheme and the tokens) and fires "themechange" for what script has painted.
+(function () {
+  'use strict';
+  const html = document.documentElement, system = window.matchMedia('(prefers-color-scheme: dark)');
+  let doc = null, key = null;
+  try { if (window.parent !== window && window.parent.document.documentElement) doc = window.parent.document; } catch (e) { doc = null; }
+  function apply() {
+    let theme = system.matches ? 'dark' : 'light', bg = '';
+    if (doc) {
+      theme = true ? 'dark' : 'light';
+      try { bg = doc.body ? doc.defaultView.getComputedStyle(doc.body).backgroundColor : ''; } catch (e) { bg = ''; }
+      if (bg === 'transparent' || /^rgba\(.*,\s*0\)$/.test(bg)) bg = '';   // no background of its own: the token's
+    }
+    const changed = theme + '|' + bg !== key;                                // what was applied last
+    key = theme + '|' + bg;
+    html.setAttribute('data-theme', theme);
+    if (bg) html.style.setProperty('--bg', bg); else html.style.removeProperty('--bg');   // the page's background, else the theme's token
+    if (changed) document.dispatchEvent(new Event('themechange'));
+  }
+  apply();
+  if (doc) {
+    // read again once a transition of the page's background has ended
+    new MutationObserver(() => { apply(); setTimeout(apply, 400); }).observe(doc.documentElement, { attributes: true });
+    if (doc.body) doc.body.addEventListener('transitionend', apply);
+    for (const link of doc.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis.com"]')) document.head.appendChild(link.cloneNode(true));
+  } else system.addEventListener('change', apply);
+})();
+</script>
+
+<script>
+// on the site every figure is drawn at once: the draw-in on first sight left the panels empty for a moment
+window.IntersectionObserver = class { constructor(cb) { this.cb = cb; } observe(el) { Promise.resolve().then(() => this.cb([{ isIntersecting: true, intersectionRatio: 1, target: el }], this)); } unobserve() {} disconnect() {} };
+// the site's own fonts: its @font-face rules are copied from the page around the figure
+try {
+  let css = '';
+  for (const sheet of parent.document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule' && /IBM Plex Mono|Source Serif 4/.test(r.style.fontFamily))
+      css += r.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, sheet.href || parent.document.baseURI).href + '")');
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+} catch (e) {}
+</script>
+<style>
+:root, :root[data-theme="dark"] { --sans: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; --math: 'Source Serif 4 Variable', Georgia, serif; }
+body { padding-left: 0 !important; padding-right: 0 !important; font-family: var(--sans) !important; font-size: 11.5px !important; letter-spacing: 0.01em; }
+body > .wrap, body > .fig { margin-left: 0 !important; margin-right: auto !important; }
+svg text { font-family: var(--sans) !important; font-size: 11px !important; }
+svg text.math, svg text .i, svg tspan[font-style="italic"], i { font-family: var(--math) !important; }
+svg text.math { font-size: 13px !important; }
+button, .seg, .seg span, .stat { border-radius: 2px !important; }
+button, .seg span, .seg label { font-size: 11px !important; letter-spacing: 0.02em; }
+button { background: transparent !important; }
+button:hover { border-color: var(--drag) !important; color: var(--drag) !important; }
+.seg input:checked + span, .seg [aria-pressed="true"], .seg .on { background: transparent !important; color: var(--drag) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drag) 55%, transparent); }
+.stat .lab, .ctl label, .key, .legend { font-size: 10.5px !important; letter-spacing: 0.02em; }
+.stat .lab { white-space: normal !important; line-height: 14px !important; }
+.stat .val { font-size: 17px !important; line-height: 22px !important; font-weight: 400 !important; }
+input[type=range] { -webkit-appearance: none !important; appearance: none !important; height: 22px !important; background: transparent !important; cursor: pointer; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+input[type=range]:disabled { opacity: 0.35; }
+@media (min-width: 620px) { .wrap > .body { grid-template-columns: minmax(0, 1fr) 132px !important; } }   /* Figure 3: room for the mono labels of its two sliders */
+</style>
+</head>
+<body>
+<div class="fig">
+  <svg id="plot" role="group" aria-label="Final validation loss of the Preconditioned metric against the learning rate, one line for each weight λ from λ = ∞ (dashed) to λ → 0, with Muon as a dotted line, for Adam, Shampoo and SOAP on CIFAR-10 and CIFAR-100. A small mark shows each measured learning rate and a larger dot the lowest loss of each line, a ring for Muon. The arrow keys move between the points.">
+    <defs>
+      <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="1" stdDeviation="1.1" data-flood="shadow"/></filter>
+    </defs>
+    <g id="root"></g>
+  </svg>
+  <div id="tip" aria-hidden="true"></div>
+  <div class="controls" id="controls">
+    <label class="switch"><input type="checkbox" id="full"><i></i><span>Full range</span></label>
+    <div class="key" id="key"></div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  // per task: the points [learning rate, final validation loss] of Muon and of each preconditioner at each level of the weight λ
+  const DATA = [
+    { key: "cifar_resnet", name: "CIFAR-10",
+      muon: [[0.0003704, 0.5555], [0.001111, 0.4445], [0.001924, 0.4173], [0.003333, 0.3927], [0.005773, 0.3921], [0.01, 0.384], [0.01732, 0.3926], [0.03, 0.4044], [0.05196, 0.3929], [0.09, 0.4115], [0.27, 0.4963]],
+      lines: [
+        { p: "Adam", l: "λ = ∞", pts: [[0.001111, 0.5332], [0.001924, 0.536], [0.003333, 0.5048], [0.01, 0.4973], [0.01732, 0.4985], [0.03, 0.4868], [0.05196, 0.511], [0.09, 0.5442], [0.27, 0.8115]] },
+        { p: "Adam", l: "λ = σ̄", pts: [[0.001111, 0.4811], [0.001924, 0.4418], [0.003333, 0.4206], [0.01, 0.4164], [0.01732, 0.4122], [0.03, 0.3972], [0.05196, 0.413], [0.09, 0.4473], [0.27, 0.5861]] },
+        { p: "Adam", l: "λ = σ̄/2", pts: [[0.001111, 0.4616], [0.001924, 0.4365], [0.003333, 0.4101], [0.01, 0.3985], [0.01732, 0.3954], [0.03, 0.3932], [0.05196, 0.4056], [0.09, 0.4242], [0.27, 0.5569]] },
+        { p: "Adam", l: "λ → 0", pts: [[0.001111, 0.4571], [0.001924, 0.4129], [0.003333, 0.3955], [0.01, 0.3986], [0.01732, 0.4115], [0.03, 0.3884], [0.05196, 0.4232], [0.09, 0.4311], [0.27, 0.5518]] },
+        { p: "Shampoo", l: "λ = ∞", pts: [[0.003333, 0.6167], [0.01, 0.4819], [0.01732, 0.4734], [0.03, 0.4374], [0.05196, 0.4536], [0.09, 0.4392], [0.27, 0.5853]] },
+        { p: "Shampoo", l: "λ = σ̄", pts: [[0.003333, 0.4077], [0.01, 0.3991], [0.01732, 0.4057], [0.03, 0.3934], [0.05196, 0.4035], [0.09, 0.4158], [0.27, 0.5288]] },
+        { p: "Shampoo", l: "λ = σ̄/2", pts: [[0.003333, 0.3971], [0.01, 0.3907], [0.01732, 0.4], [0.03, 0.3848], [0.05196, 0.3781], [0.09, 0.4068], [0.27, 0.5196]] },
+        { p: "Shampoo", l: "λ → 0", pts: [[0.003333, 0.3861], [0.01, 0.4016], [0.01732, 0.3732], [0.03, 0.3851], [0.05196, 0.3875], [0.09, 0.3977], [0.27, 0.53]] },
+        { p: "SOAP", l: "λ = ∞", pts: [[0.0003704, 0.5538], [0.001111, 0.4284], [0.001924, 0.3962], [0.003333, 0.3753], [0.005773, 0.3795], [0.01, 0.363], [0.01732, 0.3875], [0.03, 0.3791], [0.05196, 0.3982], [0.09, 0.4131], [0.27, 0.5033]] },
+        { p: "SOAP", l: "λ = σ̄", pts: [[0.0003704, 0.5759], [0.001111, 0.4224], [0.001924, 0.3878], [0.003333, 0.3781], [0.005773, 0.3756], [0.01, 0.3693], [0.01732, 0.3894], [0.03, 0.3792], [0.05196, 0.3879], [0.09, 0.4248], [0.27, 0.519]] },
+        { p: "SOAP", l: "λ = σ̄/2", pts: [[0.0003704, 0.5477], [0.001111, 0.4223], [0.001924, 0.3972], [0.003333, 0.3797], [0.005773, 0.3762], [0.01, 0.3749], [0.01732, 0.3674], [0.03, 0.3837], [0.05196, 0.3821], [0.09, 0.4103], [0.27, 0.5218]] },
+        { p: "SOAP", l: "λ → 0", pts: [[0.0003704, 0.5505], [0.001111, 0.417], [0.001924, 0.3822], [0.003333, 0.3789], [0.005773, 0.3633], [0.01, 0.3791], [0.01732, 0.3823], [0.03, 0.3829], [0.05196, 0.3975], [0.09, 0.4323], [0.27, 0.5028]] },
+      ] },
+    { key: "cifar100_resnet", name: "CIFAR-100",
+      muon: [[0.001111, 1.8235], [0.001924, 1.6822], [0.003333, 1.5761], [0.005773, 1.499], [0.01, 1.4483], [0.01732, 1.4466], [0.03, 1.4487], [0.05196, 1.5123], [0.09, 1.6431], [0.27, 2.6325]],
+      lines: [
+        { p: "Adam", l: "λ = ∞", pts: [[0.001111, 2.2036], [0.001924, 2.0041], [0.003333, 1.9155], [0.005773, 1.8441], [0.01, 1.7875], [0.01732, 1.7723], [0.03, 1.8793], [0.05196, 2.207], [0.09, 2.6795], [0.27, 3.375]] },
+        { p: "Adam", l: "λ = σ̄", pts: [[0.001111, 2.0428], [0.001924, 1.8017], [0.003333, 1.6637], [0.005773, 1.5889], [0.01, 1.5366], [0.01732, 1.5036], [0.03, 1.5671], [0.05196, 1.7251], [0.09, 2.0353], [0.27, 3.0618]] },
+        { p: "Adam", l: "λ = σ̄/2", pts: [[0.001111, 1.9416], [0.001924, 1.728], [0.003333, 1.6043], [0.005773, 1.5226], [0.01, 1.5082], [0.01732, 1.4992], [0.03, 1.4992], [0.05196, 1.6036], [0.09, 1.8545], [0.27, 3.0495]] },
+        { p: "Adam", l: "λ → 0", pts: [[0.001111, 1.9014], [0.001924, 1.7013], [0.003333, 1.5744], [0.005773, 1.5294], [0.01, 1.4757], [0.01732, 1.4483], [0.03, 1.4841], [0.05196, 1.5304], [0.09, 1.7145], [0.27, 2.6147]] },
+        { p: "Shampoo", l: "λ = ∞", pts: [[0.003333, 2.274], [0.01, 1.7978], [0.01732, 1.6678], [0.03, 1.5997], [0.05196, 1.7022], [0.09, 1.9773], [0.27, 2.9696]] },
+        { p: "Shampoo", l: "λ = σ̄", pts: [[0.003333, 1.5857], [0.005773, 1.5281], [0.01, 1.4672], [0.01732, 1.4731], [0.03, 1.519], [0.05196, 1.6062], [0.09, 1.7869], [0.27, 2.6394]] },
+        { p: "Shampoo", l: "λ = σ̄/2", pts: [[0.003333, 1.56], [0.01, 1.4785], [0.01732, 1.4546], [0.03, 1.4705], [0.05196, 1.5667], [0.09, 1.7391], [0.27, 2.7051]] },
+        { p: "Shampoo", l: "λ → 0", pts: [[0.003333, 1.5509], [0.01, 1.4785], [0.01732, 1.4548], [0.03, 1.4472], [0.05196, 1.512], [0.09, 1.6836], [0.27, 2.7275]] },
+        { p: "SOAP", l: "λ = ∞", pts: [[0.0003704, 2.506], [0.001111, 1.796], [0.001924, 1.6325], [0.003333, 1.5013], [0.01, 1.4568], [0.01732, 1.4324], [0.03, 1.4517], [0.05196, 1.5277], [0.09, 1.7138], [0.27, 2.7038]] },
+        { p: "SOAP", l: "λ = σ̄", pts: [[0.0003704, 2.5691], [0.001111, 1.8283], [0.001924, 1.6442], [0.003333, 1.5374], [0.01, 1.4363], [0.01732, 1.4258], [0.03, 1.4342], [0.05196, 1.535], [0.09, 1.6895], [0.27, 2.585]] },
+        { p: "SOAP", l: "λ = σ̄/2", pts: [[0.0003704, 2.5269], [0.001111, 1.798], [0.001924, 1.6202], [0.003333, 1.5286], [0.01, 1.4414], [0.01732, 1.4381], [0.03, 1.4447], [0.05196, 1.5112], [0.09, 1.7059], [0.27, 2.6212]] },
+        { p: "SOAP", l: "λ → 0", pts: [[0.0003704, 2.5066], [0.001111, 1.8219], [0.001924, 1.6414], [0.003333, 1.5364], [0.01, 1.4494], [0.01732, 1.4582], [0.03, 1.4485], [0.05196, 1.5217], [0.09, 1.6176], [0.27, 2.4505]] },
+      ] },
+  ];
+
+  const PRECONDS = ['Adam', 'Shampoo', 'SOAP'], LEVELS = ['λ = ∞', 'λ = σ̄', 'λ = σ̄/2', 'λ → 0'];   // the weight λ decreases along the levels
+  const COLOR = { 'λ = ∞': 'muted', 'λ = σ̄': 'lam1', 'λ = σ̄/2': 'lam2', 'λ → 0': 'step', Muon: 'muon' };   // the colour tokens (CSS custom properties)
+  const WEIGHT = { 'λ = ∞': 2, 'λ = σ̄': 1.4, 'λ = σ̄/2': 2, 'λ → 0': 2.6, Muon: 2 };   // the stroke widths: the clipped levels grow heavier as λ decreases
+  const tok = k => getComputedStyle(document.documentElement).getPropertyValue('--' + k).trim();
+  const GUTTER = 74, PAD = 8;                                               // the row names and the first ticks, and the room inside a panel under and over its lines
+
+  // ---- numbers
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const ease = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);                    // ease-out
+  const px = v => Math.round(v * 10) / 10;
+  const part = v => Math.round(v * 100) / 100;                              // an opacity
+  const fmt = (v, d) => {                                                   // fixed decimals, a true minus sign, never -0
+    const s = v.toFixed(d === undefined ? 4 : d);
+    return (+s === 0 ? s.replace('-', '') : s).replace('-', '−');
+  };
+  const rate = v => String(+v.toPrecision(3));                              // a learning rate, as 0.0173
+
+  // the two outermost multiples in [lo, hi] of the coarsest round step that has two of them there
+  function twoTicks(lo, hi) {
+    for (let k = Math.ceil(Math.log10(hi - lo)); ; k--) for (const u of [5, 2, 1]) {
+      const step = u * Math.pow(10, k), a = Math.ceil(lo / step - 1e-9), b = Math.floor(hi / step + 1e-9), digits = Math.max(0, -k);
+      if (b > a) return { values: [a, b].map(i => +(i * step).toFixed(digits)), digits };
+    }
+  }
+
+  // ---- a monotone cubic through points sorted by x (Steffen's tangents: no overshoot)
+  function tangents(P) {
+    const n = P.length, s = [], m = new Array(n);
+    if (n < 2) return [0];                                                  // one point: no line, only its dot
+    for (let i = 0; i < n - 1; i++) s.push((P[i + 1][1] - P[i][1]) / (P[i + 1][0] - P[i][0]));
+    for (let i = 1; i < n - 1; i++) {
+      const h0 = P[i][0] - P[i - 1][0], h1 = P[i + 1][0] - P[i][0], p = (s[i - 1] * h1 + s[i] * h0) / (h0 + h1);
+      m[i] = (Math.sign(s[i - 1]) + Math.sign(s[i])) * Math.min(Math.abs(s[i - 1]), Math.abs(s[i]), 0.5 * Math.abs(p));
+    }
+    m[0] = n > 2 ? (3 * s[0] - m[1]) / 2 : s[0];
+    m[n - 1] = n > 2 ? (3 * s[n - 2] - m[n - 2]) / 2 : s[0];
+    return m;
+  }
+
+  function hermite(P, M, x) {
+    if (P.length < 2) return P[0][1];
+    let i = 0;
+    while (i < P.length - 2 && x > P[i + 1][0]) i++;
+    const h = P[i + 1][0] - P[i][0], u = (x - P[i][0]) / h, u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * P[i][1] + (u3 - 2 * u2 + u) * h * M[i] + (3 * u2 - 2 * u3) * P[i + 1][1] + (u3 - u2) * h * M[i + 1];
+  }
+
+  function bezier(P, M) {                                                   // the same cubic as an SVG path
+    let d = 'M' + px(P[0][0]) + ' ' + px(P[0][1]);
+    for (let i = 0; i < P.length - 1; i++) {
+      const h = (P[i + 1][0] - P[i][0]) / 3;
+      d += 'C' + px(P[i][0] + h) + ' ' + px(P[i][1] + M[i] * h) + ' ' + px(P[i + 1][0] - h) + ' ' + px(P[i + 1][1] - M[i + 1] * h)
+         + ' ' + px(P[i + 1][0]) + ' ' + px(P[i + 1][1]);
+    }
+    return d;
+  }
+
+  function curveSamples(g, step) {                                          // points along a line, about `step` px apart in x
+    const P = g.P, a = P[0][0], b = P[P.length - 1][0], n = Math.max(1, Math.ceil((b - a) / step)), out = [];
+    for (let s = 0; s <= n; s++) { const x = lerp(a, b, s / n); out.push([x, hermite(P, g.M, x)]); }
+    return out;
+  }
+
+  // ---- the panels: one per task and preconditioner that has data, with the lines that exist
+  // The y-range of a panel starts at its lowest loss.  The clipped range takes in at least 1.25 times that loss, or half the gap from
+  // that loss above the highest of the lines' minima where that is larger, so that every line's lowest point and a stretch of the line
+  // on either side of it are inside it.  It then grows until it holds the loss of λ = ∞ over the basin, so that λ = ∞ and the clipped
+  // levels are compared near their minima.  The basin is the learning rates from the measured one just below the smallest learning
+  // rate at which a clipped level has its lowest loss to the measured one just above the largest.  The range grows no further: the
+  // far ends of the lines, left and right, leave it over the top edge.  It ends halfway to the next loss above (at most 6 % of the range higher): that loss and the points from there
+  // up are over the top edge.  The full range ends at the highest loss.
+  const PANELS = [];
+  DATA.forEach((task, t) => PRECONDS.forEach((p, j) => {
+    const lines = LEVELS.map(l => task.lines.find(s => s.p === p && s.l === l)).filter(Boolean).map(s => ({ name: s.l, pts: s.pts }));
+    if (!lines.length) return;
+    if (task.muon) {                                                        // Muon is a reference: shown over the panel's own learning rates only
+      const r = [].concat(...lines.map(L => L.pts.map(q => q[0]))), a = Math.min(...r), b = Math.max(...r);
+      const pts = task.muon.filter(q => q[0] >= a && q[0] <= b);
+      if (pts.length) lines.push({ name: 'Muon', pts });
+    }
+    for (const L of lines) L.min = L.pts.reduce((b, q, i) => q[1] < L.pts[b][1] ? i : b, 0);
+    const all = [].concat(...lines.map(L => L.pts.map(q => q[1]))), lo = Math.min(...all), hi = Math.max(...all);
+    const top = Math.max(...lines.map(L => L.pts[L.min][1])), free = lines.find(L => L.name === 'λ = ∞');
+    const clipped = lines.filter(L => L !== free && L.name !== 'Muon');
+    let need = Math.min(Math.max(1.25 * lo, top + (top - lo) / 2), hi);
+    if (free && clipped.length) {
+      const rates = [...new Set([].concat(...lines.map(L => L.pts.map(q => q[0]))))].sort((a, b) => a - b);
+      const at = clipped.map(L => rates.indexOf(L.pts[L.min][0]));
+      const a = rates[Math.max(0, Math.min(...at) - 1)], b = rates[Math.min(rates.length - 1, Math.max(...at) + 1)];
+      for (const q of free.pts) if (q[0] >= a && q[0] <= b) need = Math.max(need, q[1]);
+    }
+    const next = Math.min(...all.filter(v => v > need));                    // Infinity when every point is inside
+    const his = [need + Math.min((next - need) / 2, 0.06 * (need - lo)), hi];
+    PANELS.push({ t, j, task, p, lines, lo, hi: his, ticks: his.map(h => twoTicks(lo, h)) });
+  }));
+  const DIGITS = [0, 1].map(s => Math.max(...PANELS.map(K => K.ticks[s].digits)));   // the y-ticks of every panel with the same decimals, per range
+  const TASKS = DATA.map((task, t) => t).filter(t => PANELS.some(K => K.t === t)), USED = PRECONDS.map((p, j) => j).filter(j => PANELS.some(K => K.j === j));
+  const XDOM = PRECONDS.map((p, j) => {                                     // the panels of a preconditioner share the learning rates' axis (decimal logarithms)
+    const xs = [].concat(...PANELS.filter(K => K.j === j).map(K => [].concat(...K.lines.map(L => L.pts.map(q => Math.log10(q[0]))))));
+    return [Math.min(...xs), Math.max(...xs)];
+  });
+
+  // ---- the scene: where everything is, in px, for a figure cw wide
+  function scene(cw, wide) {
+    // wide: 42 px between the panels and 180 px high up to a figure 756 px wide, then more room between them and taller panels.
+    // Narrow: 150 px high up to a figure 320 px wide, then taller up to 170 px, and 40 px from a row to the next (its learning rates and air)
+    const cols = wide ? USED.length : TASKS.length, rows = wide ? TASKS.length : USED.length, gap = wide ? Math.round(clamp(42 + (cw - 756) * 0.05, 42, 56)) : 38;
+    const W = (cw - GUTTER - (cols - 1) * gap) / cols, C = wide ? Math.round(clamp(0.72 * W, 180, 220)) : Math.round(clamp(0.47 * cw, 150, 170)), pitch = C + (wide ? 30 : 40);
+    const S = { cw, W, top: 20, colNames: [], rowNames: [], panels: [] };
+    const colX = c => GUTTER + c * (W + gap), rowY = r => S.top + r * pitch;
+    (wide ? USED.map(j => PRECONDS[j]) : TASKS.map(t => DATA[t].name)).forEach((name, c) => S.colNames.push({ name, x: colX(c) }));
+    (wide ? TASKS.map(t => DATA[t].name) : USED.map(j => PRECONDS[j])).forEach((name, r) => S.rowNames.push({ name, y: rowY(r) + C / 2 }));
+    for (const K of PANELS) {
+      const c = wide ? USED.indexOf(K.j) : TASKS.indexOf(K.t), r = wide ? TASKS.indexOf(K.t) : USED.indexOf(K.j);
+      const x0 = colX(c), top = rowY(r), d = XDOM[K.j], X = v => x0 + 6 + (Math.log10(v) - d[0]) / (d[1] - d[0]) * (W - 12), xticks = [];
+      const big = Math.floor(d[1] + 1e-9), dense = !wide && (W - 12) / (d[1] - d[0]) < 32;   // narrow, under 32 px a decade: only the two largest rates named, so that 0.001 and 0.01 do not overlap
+      for (let k = Math.ceil(d[0] - 1e-9); k <= big; k++) xticks.push({ x: X(Math.pow(10, k)), text: (!wide || r === rows - 1) && !(dense && k < big - 1) ? Math.pow(10, k).toFixed(Math.max(0, -k)) : null });
+      S.panels.push({ K, order: r * cols + c, x0, x1: x0 + W, top, bottom: top + C, X, xticks,
+                      yticks: K.ticks.map((tk, s) => tk.values.map(v => ({ v, text: fmt(v, DIGITS[s]) }))) });
+    }
+    S.panels.sort((a, b) => a.order - b.order);
+    const bottom = rowY(rows - 1) + C;
+    S.lossY = (S.top + bottom) / 2;
+    S.rateY = bottom + 33;
+    S.H = bottom + 40;
+    return S;
+  }
+
+  // the lines of a panel in px, as points and tangents, for a y-range between the clipped one (mix 0) and the full one (mix 1):
+  // the scale factor is interpolated, so that every point moves evenly on the screen.  The clipped range ends at the top edge (its
+  // own margin is part of it), the full one PAD under it
+  function shapes(V, mix) {
+    const K = V.K, k = lerp((V.bottom - V.top - PAD) / (K.hi[0] - K.lo), (V.bottom - V.top - 2 * PAD) / (K.hi[1] - K.lo), mix), Y = v => V.bottom - PAD - (v - K.lo) * k;
+    return { Y, lines: K.lines.map(L => { const P = L.pts.map(q => [V.X(q[0]), Y(q[1])]); return { P, M: tangents(P) }; }) };
+  }
+
+  // ---- the direct labels of one panel: for each line a place beside it, clear of every line, mark and lowest point of the panel and of
+  // the other labels.  Returns the top left corners of the label boxes (of the given widths, 13 high) and what they cost (the distance
+  // from the line, a leader, the distance from the right visible end of the line), or null when some line has no such place.
+  // A label more than 9 px from its line has a leader from the line (`lead`) to its box (`end`), clear of the other lines and labels.
+  // A label without one has no other line within 8 px of it, so that it reads as the name of the nearest line.
+  function place(V, mix, widths) {
+    const G = shapes(V, mix), H = 13, n = G.lines.length;
+    const x0 = Math.floor(V.x0), y0 = Math.floor(V.top), w0 = Math.ceil(V.x1 + 3) - x0, h0 = Math.ceil(V.bottom) - y0, N = (w0 + 1) * (h0 + 1);
+    // per line, its pixels inside the panel (the line with the halo of the letters and a little air, its marks and its lowest point),
+    // as a table of sums over rectangles
+    const ends = [], maps = G.lines.map((g, i) => {
+      const m = new Uint8Array(w0 * h0), seen = [];
+      const dot = (cx, cy, r) => {
+        for (let y = Math.max(0, Math.floor(cy - r) - y0); y <= Math.min(h0 - 1, Math.ceil(cy + r) - y0); y++)
+          for (let x = Math.max(0, Math.floor(cx - r) - x0); x <= Math.min(w0 - 1, Math.ceil(cx + r) - x0); x++)
+            if (Math.hypot(x + x0 + 0.5 - cx, y + y0 + 0.5 - cy) <= r + 0.5) m[y * w0 + x] = 1;
+      };
+      for (const q of curveSamples(g, 1)) if (q[1] >= V.top - 4) { dot(q[0], q[1], 3.5); if (q[1] >= V.top + 1) seen.push(q); }
+      for (const q of g.P) dot(q[0], q[1], 4);
+      dot(g.P[V.K.lines[i].min][0], g.P[V.K.lines[i].min][1], 5.5);
+      ends.push(seen);
+      const sum = new Int32Array(N);
+      for (let y = 0; y < h0; y++) for (let x = 0, row = 0; x < w0; x++) { row += m[y * w0 + x]; sum[(y + 1) * (w0 + 1) + x + 1] = sum[y * (w0 + 1) + x + 1] + row; }
+      return { m, sum };
+    });
+    const count = (map, x, y, w, h) => {                                    // the pixels of a line in a box, clipped to the panel
+      const a = clamp(Math.floor(x) - x0, 0, w0), b = clamp(Math.ceil(x + w) - x0, 0, w0), c = clamp(Math.floor(y) - y0, 0, h0), d = clamp(Math.ceil(y + h) - y0, 0, h0);
+      return map.sum[d * (w0 + 1) + b] - map.sum[c * (w0 + 1) + b] - map.sum[d * (w0 + 1) + a] + map.sum[c * (w0 + 1) + a];
+    };
+    const on = (i, x, y) => {                                               // a pixel of a line other than i
+      const a = Math.floor(x) - x0, c = Math.floor(y) - y0;
+      return a >= 0 && a < w0 && c >= 0 && c < h0 && maps.some((map, k) => k !== i && map.m[c * w0 + a]);
+    };
+    const along = (p, q, f) => { const k = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 1.5); for (let s = 0; s <= k; s++) if (f(lerp(p[0], q[0], s / k), lerp(p[1], q[1], s / k))) return true; return false; };
+    const options = ends.map((run, i) => {
+      const w = widths[i], last = run.length ? run[run.length - 1][0] : 0, list = [];
+      const add = (q, x, y) => {
+        if (x < V.x0 + 1 || x + w > V.x1 + 2 || y < V.top + 1 || y + H > V.bottom - 2) return;
+        if (maps.some(map => count(map, x - 1, y - 1, w + 2, H + 2))) return;
+        const end = [clamp(q[0], x - 2, x + w + 2), clamp(q[1], y - 2, y + H + 2)], far = Math.hypot(end[0] - q[0], end[1] - q[1]);
+        let lead = null;
+        if (far > 9) {
+          lead = [q[0] + 3 * (end[0] - q[0]) / far, q[1] + 3 * (end[1] - q[1]) / far];
+          if (along(lead, end, (a, b) => on(i, a, b))) return;
+        } else if (maps.some((map, k) => k !== i && count(map, x - 8, y - 8, w + 16, H + 16))) return;
+        list.push({ x, y, w, lead, end, cost: 0.25 * far + (lead ? 4 : 0) + 0.02 * (last - q[0]) });
+      };
+      for (let s = run.length - 1; s >= 0; s -= 3) {
+        const q = run[s];
+        for (const d of [5, 9, 14, 20, 28, 38]) {
+          add(q, q[0] + d, q[1] - H / 2); add(q, q[0] - d - w, q[1] - H / 2);
+          for (const f of [0, 0.5, 1]) { add(q, q[0] - f * w, q[1] - d - H); add(q, q[0] - f * w, q[1] + d); }
+        }
+      }
+      return list.sort((a, b) => a.cost - b.cost);
+    });
+    if (options.some(list => !list.length)) return null;
+    // every order of the labels, each label taking its cheapest place that is clear of those placed before it
+    const apart = (a, b) => a.x > b.x + b.w + 10 || b.x > a.x + a.w + 10 || a.y >= b.y + H + 4 || b.y >= a.y + H + 4;   // lines of text 17 px apart, and two names on one line far enough apart not to read as one
+    const inside = (o, x, y) => x > o.x - 2 && x < o.x + o.w + 2 && y > o.y - 2 && y < o.y + H + 2;
+    const cross = (p, q, r, s) => {                                         // two segments that intersect
+      const t = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      return t(p, q, r) * t(p, q, s) < 0 && t(r, s, p) * t(r, s, q) < 0;
+    };
+    const clear = (a, b) => !a.lead || !along(a.lead, a.end, (x, y) => inside(b, x, y)) && (!b.lead || !cross(a.lead, a.end, b.lead, b.end));
+    const fits = (o, spots) => spots.every(s => !s || apart(o, s) && clear(o, s) && clear(s, o));
+    let best = null;
+    (function order(done, rest) {
+      if (!rest.length) {
+        const spots = [];
+        let cost = 0;
+        for (const i of done) {
+          const o = options[i].find(o => fits(o, spots));
+          if (!o) return;
+          cost += o.cost;
+          spots[i] = o;
+        }
+        if (!best || cost < best.cost) best = { cost, spots };
+        return;
+      }
+      rest.forEach((i, k) => order(done.concat(i), rest.slice(0, k).concat(rest.slice(k + 1))));
+    })([], ends.map((r, i) => i));
+    return best;
+  }
+
+  // ---- the page
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const svg = $('plot'), root = $('root'), tip = $('tip'), full = $('full'), legend = $('key');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const intro = { on: false, t0: null, t: still.matches ? 600 : 0 };        // the draw-in: 600 ms from the moment the figure is seen
+  const A = { on: false, t0: null, from: 0, to: 0, mix: 0 };                // the y-range: 0 clipped, 1 full, 350 ms from one to the other
+  const T = { on: false, V: null, x: 0, y: 0, tx: 0, ty: 0, h: 0, th: 0 };  // the tooltip and the hairline follow the hot point
+  let S = null, units = [], lines = [], names = [], hot = null, cur = 0, raf = 0, last = 0, size = '', drawn = null, swept = null;
+  let hair = null, marker = null, nameLayer = null;
+
+  function el(parent, name, attrs, text) {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    return parent.appendChild(n);
+  }
+
+  // the colours drawn by script name their tokens (data-stroke, data-fill, data-flood, data-border) and are set from them here,
+  // after a build and on a change of theme
+  function paint() {
+    const cs = getComputedStyle(document.documentElement), get = k => cs.getPropertyValue('--' + k).trim();
+    for (const n of svg.querySelectorAll('[data-stroke]')) n.setAttribute('stroke', get(n.getAttribute('data-stroke')));
+    for (const n of svg.querySelectorAll('[data-fill]')) n.setAttribute('fill', get(n.getAttribute('data-fill')));
+    for (const n of svg.querySelectorAll('[data-flood]')) {
+      n.setAttribute('flood-color', get(n.getAttribute('data-flood')));
+      n.setAttribute('flood-opacity', get(n.getAttribute('data-flood') + '-o'));
+    }
+    for (const n of tip.querySelectorAll('[data-border]')) n.style.borderTopColor = get(n.getAttribute('data-border'));
+  }
+
+  // a level's name as mathematics (λ and σ̄ in italic, the bar of σ̄ as an overline), Muon's plain
+  function nameText(parent, name, cls) {
+    const node = el(parent, 'text', { class: cls + (name === 'Muon' ? '' : ' math') });
+    for (const s of name === 'Muon' ? [name] : name.split(/(λ|σ̄)/)) {
+      if (s === 'λ' || s === 'σ̄') el(node, 'tspan', { class: s === 'σ̄' ? 'mi bar' : 'mi' }, s === 'σ̄' ? 'σ' : s);
+      else if (s) node.appendChild(document.createTextNode(s));
+    }
+    return node;
+  }
+
+  function nameHTML(parent, name) {
+    const node = parent.appendChild(document.createElement('span'));
+    if (name === 'Muon') { node.textContent = name; return node; }
+    node.className = 'math';
+    for (const s of name.split(/(λ|σ̄)/)) {
+      if (s === 'λ' || s === 'σ̄') { const m = node.appendChild(document.createElement('span')); m.className = s === 'σ̄' ? 'mi bar' : 'mi'; m.textContent = s === 'σ̄' ? 'σ' : s; }
+      else if (s) node.appendChild(document.createTextNode(s));
+    }
+    return node;
+  }
+
+  const label = u => u.V.K.task.name + ', ' + (u.L.name === 'Muon' ? 'Muon' : u.V.K.p + ', ' + u.L.name) + ': learning rate ' + rate(u.q[0]) + ', validation loss ' + fmt(u.q[1]);
+
+  function build() {
+    const cw = Math.max(240, svg.parentNode.clientWidth), focused = root.contains(document.activeElement);   // a hidden frame has no width
+    const wide = document.documentElement.clientWidth >= 620;
+    S = scene(cw, wide);
+    svg.setAttribute('viewBox', `0 0 ${cw} ${S.H}`);
+    svg.setAttribute('height', S.H);
+    $('controls').style.paddingLeft = GUTTER + 'px';
+    $('controls').style.rowGap = wide ? '' : '6px';                         // narrow: the key on rows of its own, a little apart from the control
+    root.textContent = '';
+    units = []; lines = []; names = []; hot = null; drawn = swept = null;
+    hide();
+    const back = el(root, 'g'), marks = el(root, 'g');
+    nameLayer = el(root, 'g');
+    const over = el(root, 'g'), hits = el(root, 'g');
+
+    el(back, 'text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(11 ${px(S.lossY)}) rotate(-90)` }, 'Validation loss');
+    el(back, 'text', { x: px((GUTTER + cw) / 2), y: S.rateY, 'text-anchor': 'middle' }, 'Learning rate');
+    for (const c of S.colNames) el(back, 'text', { class: 'title', x: px(c.x), y: S.top - 8 }, c.name.toUpperCase());
+    for (const r of S.rowNames) el(back, 'text', { class: 'title', x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(31 ${px(r.y)}) rotate(-90)` }, r.name.toUpperCase());
+
+    S.panels.forEach((V, k) => {
+      for (const set of V.yticks) for (const q of set) {
+        q.line = el(back, 'line', { x1: px(V.x0), x2: px(V.x1), 'data-stroke': 'hair' });
+        q.label = el(back, 'text', { class: 'tick', x: px(V.x0 - 6), 'text-anchor': 'end' }, q.text);
+      }
+      el(back, 'line', { x1: px(V.x0), y1: V.bottom, x2: px(V.x1), y2: V.bottom, 'data-stroke': 'hair' });
+      for (const q of V.xticks) {
+        el(back, 'line', { x1: px(q.x), y1: V.bottom, x2: px(q.x), y2: V.bottom + 4, 'data-stroke': 'hair' });
+        if (q.text) el(back, 'text', { class: 'tick', x: px(q.x), y: V.bottom + 15, 'text-anchor': 'middle' }, q.text);
+      }
+      // the lines are cut at the top edge of the panel, and uncovered from the left as the figure draws in
+      V.sweep = el(el(back, 'clipPath', { id: 'sweep' + k }), 'rect', { x: px(V.x0 - 8), y: V.top, width: 0, height: V.bottom - V.top + 8 });
+      const layer = el(marks, 'g', { 'clip-path': `url(#sweep${k})` });
+      V.lines = V.K.lines.map(L => {
+        const g = el(layer, 'g', { class: 'ln' }), color = COLOR[L.name];
+        const path = el(g, 'path', Object.assign({ fill: 'none', 'data-stroke': color, 'stroke-width': WEIGHT[L.name], 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+                                                 L.name === 'Muon' ? { 'stroke-dasharray': '0.1 5' } : L.name === 'λ = ∞' ? { 'stroke-dasharray': '5 4' } : {}));
+        // a small mark at every measured learning rate, and a larger dot at the line's lowest loss (Muon's a ring)
+        const pins = L.pts.map(() => el(g, 'circle', { r: 2, 'data-fill': color }));
+        const view = { V, L, g, path, pins, dot: el(g, 'circle', L.name === 'Muon' ? { r: 3.4, 'data-fill': 'bg', 'data-stroke': color, 'stroke-width': 1.6 } : { r: 3.4, 'data-fill': color, 'data-stroke': 'bg', 'stroke-width': 1.2 }), units: [] };
+        L.pts.forEach((q, i) => {
+          const u = { V, L, line: view, q, i, x: 0, y: 0, seen: true };
+          u.hit = el(hits, 'circle', { class: 'hit', role: 'img', 'aria-label': label(u), r: 8, 'data-i': units.length, tabindex: -1 });
+          view.units.push(u);
+          units.push(u);
+        });
+        lines.push(view);
+        return view;
+      });
+    });
+
+    // the levels and Muon are named once: beside their lines in the panel that has them all and room for every name clear of its lines,
+    // marks and other names in both y-ranges, at the least cost; where no panel has that room, in a key beside the control
+    const all = LEVELS.concat('Muon').filter(name => lines.some(view => view.L.name === name)), width = {};
+    for (const name of all) {
+      const node = nameText(nameLayer, name, 'on-line');
+      width[name] = node.getComputedTextLength() || 6.2 * name.length;
+      node.remove();
+    }
+    let home = null;
+    for (const V of S.panels) if (V.lines.length === all.length) {
+      const spots = [0, 1].map(mix => place(V, mix, all.map(name => width[name])));
+      if (!spots[0] || !spots[1]) continue;
+      const cost = spots[0].cost + spots[1].cost;
+      if (!home || cost < home.cost) home = { V, spots, cost };
+    }
+    legend.textContent = '';
+    if (!home) for (const name of all) {
+      const item = legend.appendChild(document.createElement('span')), swatch = item.appendChild(document.createElementNS(NS, 'svg'));
+      swatch.setAttribute('width', 20); swatch.setAttribute('height', 6);           // a stretch of the line, drawn as in the plot
+      el(swatch, 'line', Object.assign({ x1: 2, y1: 3, x2: 18, y2: 3, style: `stroke: var(--${COLOR[name]})`, 'stroke-width': WEIGHT[name], 'stroke-linecap': 'round' },
+                                       name === 'Muon' ? { 'stroke-dasharray': '0.1 5' } : name === 'λ = ∞' ? { 'stroke-dasharray': '5 4' } : {}));
+      nameHTML(item, name);
+    }
+    if (home) all.forEach((name, i) => {
+      const at = home.spots.map(s => s.spots[i]);
+      if (!at[0] || !at[1]) return;
+      const lead = at[0].lead || at[1].lead ? el(nameLayer, 'path', { class: 'name', fill: 'none', 'data-stroke': COLOR[name], 'stroke-width': 1, 'stroke-linecap': 'round' }) : null;
+      names.push({ name, at, lead, node: nameText(nameLayer, name, 'on-line name') });
+    });
+
+    hair = el(over, 'line', { 'data-stroke': 'muted', 'stroke-width': 1, opacity: 0 });
+    marker = el(over, 'g', { opacity: 0 });
+    el(marker, 'circle', { r: 5.8, 'data-fill': 'bg', filter: 'url(#soft)' });
+    marker.disc = el(marker, 'circle', { r: 4.2, 'data-fill': 'ink' });
+    el(marker, 'circle', { r: 7.4, fill: 'none', 'data-stroke': 'ink', 'stroke-width': 0.9 });
+
+    paint();
+    cur = clamp(cur, 0, units.length - 1);
+    apply();
+    units[cur].hit.setAttribute('tabindex', 0);
+    if (focused) units[cur].hit.focus();
+  }
+
+  // ---- drawing: the lines, the ticks and the names for a y-range between the clipped and the full one
+  function render(mix) {
+    for (const V of S.panels) {
+      const G = shapes(V, mix);
+      V.lines.forEach((view, i) => {
+        const g = G.lines[i], m = g.P[view.L.min];
+        view.P = g.P; view.M = g.M;
+        view.path.setAttribute('d', bezier(g.P, g.M));
+        view.dot.setAttribute('cx', px(m[0])); view.dot.setAttribute('cy', px(m[1]));
+        view.pins.forEach((n, j) => { n.setAttribute('cx', px(g.P[j][0])); n.setAttribute('cy', px(g.P[j][1])); });
+        view.units.forEach((u, j) => {
+          u.x = g.P[j][0]; u.y = g.P[j][1]; u.seen = u.y >= V.top + 1;      // a point over the top edge has no marker and no tooltip
+          u.hit.setAttribute('cx', px(u.x)); u.hit.setAttribute('cy', px(u.y));
+          u.hit.style.display = u.seen ? '' : 'none';
+        });
+      });
+      V.yticks.forEach((set, s) => {                                        // the ticks of the two ranges fade into each other
+        for (const q of set) {
+          const y = px(G.Y(q.v)), o = y >= V.top ? part(s ? mix : 1 - mix) : 0;
+          q.line.setAttribute('y1', y); q.line.setAttribute('y2', y); q.line.setAttribute('opacity', o);
+          q.label.setAttribute('y', px(y + 4)); q.label.setAttribute('opacity', o);
+        }
+      });
+    }
+    for (const n of names) {
+      const x = lerp(n.at[0].x, n.at[1].x, mix), y = lerp(n.at[0].y, n.at[1].y, mix);
+      n.node.setAttribute('transform', `translate(${px(x)} ${px(y + 10)})`);
+      if (!n.lead) continue;
+      const a = n.at.map(o => o.lead || o.end), b = n.at.map(o => o.end);     // a range without a leader: it shrinks into the label
+      n.lead.setAttribute('d', `M${px(lerp(a[0][0], a[1][0], mix))} ${px(lerp(a[0][1], a[1][1], mix))}L${px(lerp(b[0][0], b[1][0], mix))} ${px(lerp(b[0][1], b[1][1], mix))}`);
+      n.lead.setAttribute('stroke-opacity', part(lerp(n.at[0].lead ? 1 : 0, n.at[1].lead ? 1 : 0, mix)));
+    }
+  }
+
+  function tabStop() {                                                      // the tab stop is a point inside its panel
+    if (units[cur].seen) return;
+    units[cur].hit.setAttribute('tabindex', -1);
+    cur = along(cur, -1);
+    if (!units[cur].seen) cur = along(cur, 1);
+    units[cur].hit.setAttribute('tabindex', 0);
+  }
+
+  // ---- motion: the draw-in and the change of range run on a clock, the tooltip and the hairline follow their target with a time constant of 90 ms
+  function apply() {
+    if (drawn !== A.mix) { render(A.mix); drawn = A.mix; tabStop(); }
+    if (swept !== intro.t) {
+      for (const V of S.panels) V.sweep.setAttribute('width', px((S.W + 16) * (intro.t >= 600 ? 1 : ease((intro.t - 40 * V.order) / 400))));   // panel after panel, 40 ms apart
+      nameLayer.setAttribute('opacity', part(intro.t >= 600 ? 1 : ease((intro.t - 400) / 200)));
+      swept = intro.t;
+    }
+    tip.style.transform = `translate(${px(T.x)}px, ${px(T.y)}px)`;
+    hair.setAttribute('x1', px(T.h)); hair.setAttribute('x2', px(T.h));
+  }
+
+  function frame(now) {
+    const k = 1 - Math.exp(-(last ? Math.min(100, now - last) : 16) / 90);
+    let busy = false;
+    if (intro.on && intro.t < 600) {
+      if (intro.t0 === null) intro.t0 = now;                                // the clock starts with the first frame
+      intro.t = Math.min(600, now - intro.t0);
+      busy = intro.t < 600;
+    }
+    if (A.on) {
+      if (A.t0 === null) A.t0 = now;
+      const u = (now - A.t0) / 350;
+      A.mix = u >= 1 ? A.to : lerp(A.from, A.to, ease(u));
+      A.on = u < 1;
+      busy = busy || A.on;
+    }
+    for (const c of ['x', 'y', 'h']) if (T[c] !== T['t' + c]) { T[c] = Math.abs(T['t' + c] - T[c]) < 0.3 ? T['t' + c] : T[c] + (T['t' + c] - T[c]) * k; busy = true; }
+    apply();
+    last = busy ? now : 0;
+    raf = busy ? requestAnimationFrame(frame) : 0;                          // the loop stops at rest
+  }
+
+  function finish() {                                                       // the lines must not stay hidden when no frame comes (a throttled frame, printing)
+    if (intro.t < 600) { intro.on = true; intro.t = 600; apply(); }
+  }
+
+  function kick() {
+    if (still.matches) {                                                    // reduced motion: everything at once
+      if (intro.on) intro.t = 600;
+      A.on = false; A.mix = A.to;
+      T.x = T.tx; T.y = T.ty; T.h = T.th;
+      apply();
+    } else if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  // ---- hover and focus: a hairline and a marker at the point, its level kept in every panel while the others fade, and a tooltip
+  function show(u) {
+    const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return tip.appendChild(d); };
+    const pair = (name, value) => { const d = line('row', ''); for (const t of [name, value]) d.appendChild(document.createElement('span')).textContent = t; };
+    const muon = u.L.name === 'Muon';
+    tip.textContent = '';
+    line('task', u.V.K.task.name + (muon ? '' : ', ' + u.V.K.p));
+    const swatch = document.createElement('i'), head = line('head', '');
+    swatch.setAttribute('data-border', COLOR[u.L.name]);
+    swatch.style.borderTopColor = tok(COLOR[u.L.name]);
+    swatch.style.borderTopWidth = WEIGHT[u.L.name] + 'px';
+    if (muon) swatch.className = 'dots'; else if (u.L.name === 'λ = ∞') swatch.className = 'dash';
+    head.appendChild(swatch);
+    nameHTML(head, u.L.name);
+    pair('Learning rate', rate(u.q[0]));
+    pair('Validation loss', fmt(u.q[1]));
+    const w = tip.offsetWidth, above = u.y - 12 - tip.offsetHeight - 6;
+    T.tx = Math.max(0, clamp(u.x - w / 2, 0, S.cw - w));   // a tooltip wider than the figure starts at its left edge
+    T.ty = above < 0 ? u.y + 18 : above;
+    T.th = u.x;
+    if (!T.on || T.V !== u.V) { T.x = T.tx; T.y = T.ty; T.h = T.th; }       // they appear in place, and glide from point to point of a panel
+    T.on = true; T.V = u.V;
+    tip.classList.add('on');
+    hair.setAttribute('y1', u.V.top); hair.setAttribute('y2', u.V.bottom); hair.setAttribute('opacity', 1);
+    marker.setAttribute('transform', `translate(${px(u.x)} ${px(u.y)})`);
+    marker.disc.setAttribute('data-fill', COLOR[u.L.name]);
+    marker.disc.setAttribute('fill', tok(COLOR[u.L.name]));
+    marker.setAttribute('opacity', 1);
+    apply();
+  }
+
+  function hide() {
+    T.on = false;
+    tip.classList.remove('on');
+    if (hair) { hair.setAttribute('opacity', 0); marker.setAttribute('opacity', 0); }
+  }
+
+  function setHot(u) {
+    if (u === hot) return;
+    hot = u;
+    for (const v of lines) { v.g.classList.toggle('dim', !!u && v.L.name !== u.L.name); v.g.classList.toggle('hot', !!u && v.L.name === u.L.name); }
+    for (const n of names) for (const node of [n.node, n.lead]) if (node) node.classList.toggle('dim', !!u && n.name !== u.L.name);
+    if (u) show(u); else hide();
+    kick();
+  }
+
+  function pick(e) {                                                        // the nearest line of the panel under the pointer, and its point nearest in learning rate
+    const box = svg.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    const V = S.panels.find(V => x >= V.x0 - 8 && x <= V.x1 + 8 && y >= V.top - 6 && y <= V.bottom + 8);
+    if (!V || A.on) return null;
+    let best = null, dist = Infinity;
+    for (const view of V.lines) for (const q of curveSamples(view, 2)) {
+      const d = Math.hypot(q[0] - x, q[1] - y);
+      if (q[1] >= V.top && d < dist) { dist = d; best = view; }
+    }
+    return best && best.units.filter(u => u.seen).reduce((a, u) => !a || Math.abs(u.x - x) < Math.abs(a.x - x) ? u : a, null);
+  }
+
+  svg.addEventListener('pointermove', e => setHot(pick(e)));
+  svg.addEventListener('pointerdown', e => setHot(pick(e)));
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') setHot(null); });   // a tap keeps its tooltip
+  document.addEventListener('pointerdown', e => { if (!svg.contains(e.target)) setHot(null); });
+  // focus is heard on the frame around the plot: an SVG element with a focus listener is itself a tab stop in Chromium
+  svg.parentNode.addEventListener('focusin', e => {
+    const i = e.target.getAttribute('data-i');
+    if (i === null) return;
+    units[cur].hit.setAttribute('tabindex', -1);
+    cur = +i;
+    units[cur].hit.setAttribute('tabindex', 0);
+    setHot(units[cur]);
+  });
+  svg.parentNode.addEventListener('focusout', () => setHot(null));
+
+  // one tab stop for the plot: left and right move along a line and on to the next one, up and down change the line, at the nearest learning rate
+  function along(i, d) {
+    for (let j = i + d; j >= 0 && j < units.length; j += d) if (units[j].seen) return j;
+    return i;
+  }
+
+  function across(i, d) {
+    const u = units[i], next = lines[lines.indexOf(u.line) + d], f = (u.x - u.V.x0) / S.W;
+    const to = next && next.units.filter(v => v.seen).reduce((a, v) => !a || Math.abs((v.x - v.V.x0) / S.W - f) < Math.abs((a.x - a.V.x0) / S.W - f) ? v : a, null);
+    return to ? units.indexOf(to) : i;
+  }
+
+  svg.addEventListener('keydown', e => {
+    const i = e.key === 'Home' ? along(-1, 1) : e.key === 'End' ? along(units.length, -1)
+            : e.key === 'ArrowRight' ? along(cur, 1) : e.key === 'ArrowLeft' ? along(cur, -1)
+            : e.key === 'ArrowDown' ? across(cur, 1) : e.key === 'ArrowUp' ? across(cur, -1) : -1;
+    if (e.key === 'Escape') setHot(null);
+    if (i < 0) return;
+    e.preventDefault();
+    units[i].hit.focus();
+  });
+
+  // the control: the y-range of every panel goes to the full one and back
+  full.addEventListener('change', () => {
+    setHot(null);
+    A.from = A.mix; A.to = full.checked ? 1 : 0; A.t0 = null; A.on = true;
+    kick();
+  });
+
+  // the figure is drawn at its pixel width, so it is laid out again when the width changes
+  function fit() {
+    const key = svg.parentNode.clientWidth + '|' + document.documentElement.clientWidth;
+    if (key !== size) { size = key; build(); }
+  }
+  A.mix = A.to = full.checked ? 1 : 0;                                      // a reload may keep the box checked
+  new ResizeObserver(fit).observe(svg.parentNode);
+  window.addEventListener('resize', fit);
+  document.addEventListener('themechange', paint);                          // recoloured in place: the state and the motion go on
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => { size = ''; fit(); });   // the names are placed by their measured widths
+  window.addEventListener('beforeprint', finish);
+  fit();
+
+  // embedded on the same origin: the frame takes the height of the content (the bottom of the body, which does not depend on the frame's height)
+  let frameEl = null;
+  try { frameEl = window.frameElement; } catch (e) { frameEl = null; }
+  if (frameEl) {
+    document.documentElement.classList.add('sized');
+    const fitFrame = () => {
+      const h = Math.ceil(document.body.getBoundingClientRect().bottom + window.scrollY);
+      if (Math.abs(h - frameEl.clientHeight) > 1) frameEl.style.height = h + 'px';
+    };
+    new ResizeObserver(fitFrame).observe(document.body);                    // a new layout, a change of width, a web font
+    window.addEventListener('resize', fitFrame);
+    window.addEventListener('load', fitFrame);
+    if (document.fonts) document.fonts.addEventListener('loadingdone', fitFrame);
+    fitFrame();
+  }
+  new IntersectionObserver((entries, o) => {                                // the figure draws in when it is first seen
+    if (entries.some(e => e.isIntersecting)) { o.disconnect(); intro.on = true; kick(); setTimeout(finish, 1500); }
+  }, { threshold: 0.2 }).observe(svg);
+})();
+</script>
+</body>
+</html>

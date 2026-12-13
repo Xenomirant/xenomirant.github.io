@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validation loss of the preconditioned metric and of the preconditioned norm on CIFAR, and of the levels of λ on four tasks</title>
+<!-- Interactive figure "Evidence".  Self-contained: no external scripts or data.  Embedded on a page of the same origin,
+     it takes that page's theme (data-theme), background and Google Fonts link; on its own it follows the system theme.
+     The data are the statistics of figs/evidence_data.json (means and standard deviations over seeds,
+     per-seed differences), each computed from the unrounded values and then rounded to 4 decimals.
+     The figure fills its frame's width.  Embedded on the same origin it sets its frame's height to its content's:
+     630 px at a frame width of 1072 px, 619 px at 776 px (four panels in a row from 620 px up), measured with the system fonts of the stack,
+     and about 1500 px at 380 px, 1410 px at 320 px (below 620 px the differences and the curves stacked one above the other), not measured again
+     since the legend of the differences lost an entry.
+     The iframe's height attribute, the fallback before the script runs, should be 630. -->
+<script>try { if (window.parent !== window && window.parent.document.documentElement) document.documentElement.classList.add('embedded'); } catch (e) {}  /* embedded on the same origin: the page's own background shows through, also while the site fades it */</script>
+<style>
+  /* every colour of the figure; the page's own background replaces --bg when the figure is embedded */
+  :root { color-scheme: light; --bg: #ffffff; --paper: #ece8df; --ink: #1c1b22; --band: #e3ecf9; --band-n: #f8e4e8; --sage: #5f9f7f; --mustard: #b8973a; --muted: #85828f; --hair: #d9d6e0;
+          --shadow: #1c1b22; --shadow-opacity: 0.26; --tip-shadow: rgba(28, 27, 34, .12);
+          --sans: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          --math: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #07090c; --paper: #161c24; --ink: #d9d4c7; --band: #0f2828; --band-n: #2a1a12; --sage: #2fb8b0; --mustard: #f6bd16; --muted: #8a8780; --hair: #2a2d32;
+          --shadow: #000; --shadow-opacity: 0.4; --tip-shadow: rgba(0, 0, 0, .3); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  html.embedded, html.embedded body { background: transparent; }
+  html.embedded { overflow: hidden; }                                       /* the figure sets its frame's height, so the frame never scrolls */
+  body { padding: 8px 10px; overflow-x: hidden; color: var(--ink); font: 13px/1.4 var(--sans); }
+  .fig { position: relative; margin: 0 auto; }
+  #plot { display: block; width: 100%; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  #soft feDropShadow { flood-color: var(--shadow); flood-opacity: var(--shadow-opacity); }
+  .bar { text-decoration: overline; text-decoration-thickness: 1px; }          /* σ̄: a combining macron sits off-centre in sans fonts */
+  .m { font-family: var(--math); font-style: italic; }                     /* a mathematical symbol, in italic */
+  text { font: 14px var(--sans); fill: var(--ink); }
+  text.tick, text.level { font-size: 13px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  text.level { transition: fill .12s ease-out; }
+  text.level.on { fill: var(--ink); }
+  text.title { font-size: 13px; fill: var(--muted); letter-spacing: .07em; }
+  text.key { font-size: 13px; }
+  text.on-line { font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  .hit { fill: transparent; pointer-events: none; outline: none; }
+  .hit:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+  #tip { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--bg); border: 1px solid var(--hair);
+         border-radius: 6px; padding: 6px 10px 7px; font-size: 12px; box-shadow: 0 2px 10px var(--tip-shadow); opacity: 0; visibility: hidden;
+         transition: opacity .12s ease-out, visibility 0s linear .12s; }
+  #tip.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+  #tip .task { color: var(--muted); letter-spacing: .07em; text-transform: uppercase; }
+  #tip .value { font-size: 13px; font-variant-numeric: tabular-nums; }
+  #tip .note { color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { text.level, #tip, #tip.on { transition: none; } }
+</style>
+<script>
+// the theme, the background and the font of the page that embeds the figure, or of the system when the figure stands alone
+(function () {
+  'use strict';
+  const doc = document.documentElement, system = window.matchMedia('(prefers-color-scheme: dark)');
+  let host = null;
+  try { if (window.parent !== window && parent.document.documentElement) host = parent.document; } catch (e) { host = null; }   // cross-origin
+  function apply() {
+    const dark = host ? true : system.matches;
+    doc.setAttribute('data-theme', dark ? 'dark' : 'light');
+    doc.style.colorScheme = dark ? 'dark' : 'light';
+    let bg = '';
+    try {
+      if (host && host.body) {
+        bg = getComputedStyle(host.body).backgroundColor;
+        // a page that fades its background (al-folio does, for 750 ms) is read at the end of the fade, not at its start
+        for (const a of host.body.getAnimations()) if (a.transitionProperty === 'background-color') { const k = a.effect.getKeyframes(); bg = k[k.length - 1].backgroundColor || bg; }
+      }
+    } catch (e) { /* bg as read, or the tokens' own */ }
+    if (bg && !/^(transparent|rgba\(.*,\s*0\))$/.test(bg)) doc.style.removeProperty('--bg');
+    else doc.style.removeProperty('--bg');                                  // the tokens' own #ffffff or #1c1c1d
+  }
+  apply();
+  if (host) {
+    new MutationObserver(apply).observe(host.documentElement, { attributes: true });
+    if (host.body) host.body.addEventListener('transitionend', apply);      // a page whose background fades reads the final colour
+    try {
+      for (const l of host.querySelectorAll('link[rel="stylesheet"]')) if (l.href.includes('fonts.googleapis.com')) document.head.appendChild(l.cloneNode());
+    } catch (e) { /* the system fonts of the stack */ }
+  } else system.addEventListener('change', apply);
+})();
+</script>
+
+<script>
+// on the site every figure is drawn at once: the draw-in on first sight left the panels empty for a moment
+window.IntersectionObserver = class { constructor(cb) { this.cb = cb; } observe(el) { Promise.resolve().then(() => this.cb([{ isIntersecting: true, intersectionRatio: 1, target: el }], this)); } unobserve() {} disconnect() {} };
+// the site's own fonts: its @font-face rules are copied from the page around the figure
+try {
+  let css = '';
+  for (const sheet of parent.document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule' && /IBM Plex Mono|Source Serif 4/.test(r.style.fontFamily))
+      css += r.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, sheet.href || parent.document.baseURI).href + '")');
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+} catch (e) {}
+</script>
+<style>
+:root, :root[data-theme="dark"] { --sans: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; --math: 'Source Serif 4 Variable', Georgia, serif; }
+body { padding-left: 0 !important; padding-right: 0 !important; font-family: var(--sans) !important; font-size: 11.5px !important; letter-spacing: 0.01em; }
+body > .wrap, body > .fig { margin-left: 0 !important; margin-right: auto !important; }
+svg text { font-family: var(--sans) !important; font-size: 11px !important; }
+svg text.math, svg text .i, svg tspan[font-style="italic"], i { font-family: var(--math) !important; }
+svg text.math { font-size: 13px !important; }
+button, .seg, .seg span, .stat { border-radius: 2px !important; }
+button, .seg span, .seg label { font-size: 11px !important; letter-spacing: 0.02em; }
+button { background: transparent !important; }
+button:hover { border-color: var(--drag) !important; color: var(--drag) !important; }
+.seg input:checked + span, .seg [aria-pressed="true"], .seg .on { background: transparent !important; color: var(--drag) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drag) 55%, transparent); }
+.stat .lab, .ctl label, .key, .legend { font-size: 10.5px !important; letter-spacing: 0.02em; }
+.stat .lab { white-space: normal !important; line-height: 14px !important; }
+.stat .val { font-size: 17px !important; line-height: 22px !important; font-weight: 400 !important; }
+input[type=range] { -webkit-appearance: none !important; appearance: none !important; height: 22px !important; background: transparent !important; cursor: pointer; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+input[type=range]:disabled { opacity: 0.35; }
+@media (min-width: 620px) { .wrap > .body { grid-template-columns: minmax(0, 1fr) 132px !important; } }   /* Figure 3: room for the mono labels of its two sliders */
+</style>
+</head>
+<body>
+<div class="fig">
+  <svg id="plot" role="group" aria-label="Difference in validation loss, preconditioned norm minus preconditioned metric, for each preconditioner and level on CIFAR-10 and CIFAR-100, and under each of the four tasks the validation loss of the preconditioned metric at each level of λ. The arrow keys move between the marks.">
+    <defs>
+      <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="1" stdDeviation="1.1"/></filter>
+    </defs>
+    <g id="root"></g>
+  </svg>
+  <div id="tip" aria-hidden="true"></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  const DATA = [
+    { key: "nanogpt", name: "NanoGPT", muon: { y: 3.2903, s: 0.0012, n: 2 },
+      pairs: [
+      ],
+      levels: [
+        { p: "Adam", l: "λ = ∞", x: 0.0, y: 3.369, s: 0.0042, n: 2 },
+        { p: "Adam", l: "λ = σ̄", x: 0.1898, y: 3.3166, s: 0.0013, n: 2 },
+        { p: "Adam", l: "λ = σ̄/2", x: 0.4438, y: 3.2997, s: 0.0028, n: 2 },
+        { p: "Adam", l: "λ → 0", x: 1.0, y: 3.2843, s: 0.0007, n: 2 },
+        { p: "Shampoo", l: "λ = ∞", x: 0.0, y: 3.5071, s: 0.0167, n: 2 },
+        { p: "Shampoo", l: "λ = σ̄", x: 0.263, y: 3.3035, s: 0.0019, n: 2 },
+        { p: "Shampoo", l: "λ = σ̄/2", x: 0.5614, y: 3.2895, s: 0.0012, n: 2 },
+        { p: "Shampoo", l: "λ → 0", x: 1.0, y: 3.2858, s: 0.0013, n: 2 },
+        { p: "SOAP", l: "λ = ∞", x: 0.0, y: 3.3046, s: 0.0028, n: 2 },
+        { p: "SOAP", l: "λ = σ̄", x: 0.1738, y: 3.2711, s: 0.0017, n: 2 },
+        { p: "SOAP", l: "λ = σ̄/2", x: 0.6063, y: 3.2713, s: 0.0022, n: 2 },
+        { p: "SOAP", l: "λ → 0", x: 1.0, y: 3.2759, s: 0.0002, n: 2 },
+      ] },
+    { key: "sft", name: "Fine-tuning", muon: { y: 1.3002, s: 0.0003, n: 2 },
+      pairs: [
+      ],
+      levels: [
+        { p: "Adam", l: "λ = ∞", x: 0.0, y: 1.302, s: 0.0002, n: 2 },
+        { p: "Adam", l: "λ = σ̄", x: 0.3764, y: 1.2967, s: 0.0003, n: 2 },
+        { p: "Adam", l: "λ = σ̄/2", x: 0.7274, y: 1.2964, s: 0.0003, n: 2 },
+        { p: "Adam", l: "λ → 0", x: 1.0, y: 1.2964, s: 0.0002, n: 2 },
+        { p: "Shampoo", l: "λ = ∞", x: 0.0, y: 1.3008, s: 0.0, n: 2 },
+        { p: "Shampoo", l: "λ = σ̄", x: 0.2992, y: 1.2976, s: 0.0, n: 2 },
+        { p: "Shampoo", l: "λ = σ̄/2", x: 0.7405, y: 1.2974, s: 0.0, n: 2 },
+        { p: "Shampoo", l: "λ → 0", x: 1.0, y: 1.2975, s: 0.0002, n: 2 },
+        { p: "SOAP", l: "λ = ∞", x: 0.0, y: 1.2967, s: 0.0, n: 2 },
+        { p: "SOAP", l: "λ = σ̄", x: 0.152, y: 1.2967, s: 0.0006, n: 2 },
+        { p: "SOAP", l: "λ = σ̄/2", x: 0.7289, y: 1.2979, s: 0.0, n: 2 },
+        { p: "SOAP", l: "λ → 0", x: 1.0, y: 1.2987, s: 0.0006, n: 2 },
+      ] },
+    { key: "cifar_resnet", name: "CIFAR-10", muon: { y: 0.3751, s: 0.0164, n: 3 },
+      pairs: [
+        { p: "Adam", l: "λ = σ̄", m: 0.0079, s: 0.0059, n: 3, r: false },
+        { p: "Adam", l: "λ → 0", m: 0.0085, s: 0.0041, n: 3, r: false },
+        { p: "Shampoo", l: "λ = σ̄", m: 0.0004, s: 0.008, n: 3, r: false },
+        { p: "Shampoo", l: "λ → 0", m: 0.0042, s: 0.0057, n: 3, r: false },
+        { p: "SOAP", l: "λ = σ̄", m: 0.0053, s: 0.0021, n: 3, r: false },
+        { p: "SOAP", l: "λ → 0", m: 0.0044, s: 0.0061, n: 3, r: false },
+      ],
+      levels: [
+        { p: "Adam", l: "λ = ∞", x: 0.0, y: 0.4826, s: 0.0297, n: 3 },
+        { p: "Adam", l: "λ → 0", x: 1.0, y: 0.3858, s: 0.0191, n: 3 },
+        { p: "Adam", l: "λ = σ̄/2", x: 0.4216, y: 0.3814, s: 0.0128, n: 6 },
+        { p: "Adam", l: "λ = σ̄", x: 0.2139, y: 0.3962, s: 0.011, n: 6 },
+        { p: "Shampoo", l: "λ = ∞", x: 0.0, y: 0.4204, s: 0.0219, n: 3 },
+        { p: "Shampoo", l: "λ → 0", x: 1.0, y: 0.3725, s: 0.0135, n: 3 },
+        { p: "Shampoo", l: "λ = σ̄/2", x: 0.4745, y: 0.3891, s: 0.0148, n: 3 },
+        { p: "Shampoo", l: "λ = σ̄", x: 0.2443, y: 0.3811, s: 0.0062, n: 3 },
+        { p: "SOAP", l: "λ = ∞", x: 0.0, y: 0.3625, s: 0.0109, n: 3 },
+        { p: "SOAP", l: "λ → 0", x: 1.0, y: 0.3674, s: 0.0093, n: 3 },
+        { p: "SOAP", l: "λ = σ̄/2", x: 0.5931, y: 0.3643, s: 0.0102, n: 6 },
+        { p: "SOAP", l: "λ = σ̄", x: 0.2737, y: 0.3664, s: 0.0082, n: 6 },
+      ] },
+    { key: "cifar100_resnet", name: "CIFAR-100", muon: { y: 1.4568, s: 0.0156, n: 3 },
+      pairs: [
+        { p: "Adam", l: "λ = σ̄", m: 0.0105, s: 0.0129, n: 3, r: false },
+        { p: "Adam", l: "λ → 0", m: 0.0119, s: 0.0071, n: 3, r: false },
+        { p: "Shampoo", l: "λ = σ̄", m: 0.0101, s: 0.0124, n: 3, r: false },
+        { p: "Shampoo", l: "λ → 0", m: 0.0058, s: 0.0129, n: 3, r: false },
+        { p: "SOAP", l: "λ = σ̄", m: 0.0256, s: 0.008, n: 3, r: false },
+        { p: "SOAP", l: "λ → 0", m: 0.0618, s: 0.0076, n: 3, r: true },
+      ],
+      levels: [
+        { p: "Adam", l: "λ = ∞", x: 0.0, y: 1.7962, s: 0.0312, n: 3 },
+        { p: "Adam", l: "λ → 0", x: 1.0, y: 1.4797, s: 0.0055, n: 3 },
+        { p: "Adam", l: "λ = σ̄/2", x: 0.3979, y: 1.4847, s: 0.0213, n: 6 },
+        { p: "Adam", l: "λ = σ̄", x: 0.206, y: 1.5169, s: 0.0263, n: 6 },
+        { p: "Shampoo", l: "λ = ∞", x: 0.0, y: 1.6175, s: 0.0245, n: 3 },
+        { p: "Shampoo", l: "λ → 0", x: 1.0, y: 1.4619, s: 0.015, n: 3 },
+        { p: "Shampoo", l: "λ = σ̄/2", x: 0.4744, y: 1.4574, s: 0.02, n: 3 },
+        { p: "Shampoo", l: "λ = σ̄", x: 0.2382, y: 1.5055, s: 0.0182, n: 3 },
+        { p: "SOAP", l: "λ = ∞", x: 0.0, y: 1.4296, s: 0.007, n: 3 },
+        { p: "SOAP", l: "λ → 0", x: 1.0, y: 1.4536, s: 0.0057, n: 3 },
+        { p: "SOAP", l: "λ = σ̄/2", x: 0.5866, y: 1.4488, s: 0.0102, n: 6 },
+        { p: "SOAP", l: "λ = σ̄", x: 0.2725, y: 1.4373, s: 0.0094, n: 6 },
+      ] },
+  ];
+
+  // the colours are the tokens of the style sheet, so that a change of theme recolours the figure at once
+  // a preconditioner is a marker shape, and below also a line of its own: ink, ink dashed and grey
+  const COLOR = { Adam: 'var(--ink)', Shampoo: 'var(--sage)', SOAP: 'var(--mustard)' };
+  const DASH = {};
+  const SHAPE = { Adam: 'circle', Shampoo: 'square', SOAP: 'diamond' };
+  const INK = 'var(--ink)', MUTED = 'var(--muted)', HAIR = 'var(--hair)', PAPER = 'var(--paper)', BG = 'var(--bg)';
+  const PRECONDS = ['Adam', 'Shampoo', 'SOAP'], LEVELS = ['λ = σ̄', 'λ = σ̄/2', 'λ → 0'];
+  const STEPS = [{ l: 'λ = ∞', short: '∞' }, { l: 'λ = σ̄', short: 'σ̄' }, { l: 'λ = σ̄/2', short: 'σ̄/2' }, { l: 'λ → 0', short: '→ 0' }];   // the x-axis of the curves
+  const GAP = 40;                                                           // the space between two panels
+  // the legend of the differences, at the top, and of the lines, above the curves
+  const KEYS = [{ text: 'Metric better', glyph: 'band' }, { text: 'Norm better', glyph: 'band-n' }, { text: '95% interval', glyph: 'interval' },
+                { text: 'Excludes zero', glyph: 'resolved' }, { text: 'Includes zero', glyph: 'open' }];
+  const LINES = PRECONDS.map(p => ({ text: p, glyph: 'line', p })).concat({ text: 'Muon', glyph: 'muon' });
+
+  // ---- numbers
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const ease = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);                    // ease-out
+  const px = v => Math.round(v * 10) / 10;
+  const fmt = (v, d) => {                                                   // fixed decimals, a true minus sign, never -0
+    const s = v.toFixed(d === undefined ? 4 : d);
+    return (+s === 0 ? s.replace('-', '') : s).replace('-', '−');
+  };
+  const seeds = n => n + (n === 1 ? ' seed' : ' seeds');
+  const plain = l => l.replace(/^(rms|online) /, '');                       // the level as the differences name it
+
+  // P(|T| < t) for Student's t with k degrees of freedom, k a positive integer (the closed forms in θ = atan(t / √k))
+  function tWithin(t, k) {
+    const th = Math.atan(t / Math.sqrt(k)), c2 = Math.cos(th) ** 2;
+    let term = 1, sum = 1;
+    for (let i = k % 2 ? 3 : 2; i < k; i += 2) { term *= c2 * (i - 1) / i; sum += term; }
+    return k % 2 ? 2 / Math.PI * (th + (k > 1 ? Math.sin(th) * Math.cos(th) * sum : 0)) : Math.sin(th) * sum;
+  }
+  const T95 = {};
+  function t95(k) {                                                         // the two-sided 95% quantile, by bisection
+    if (!T95[k]) { let a = 0, b = 1000; for (let i = 0; i < 60; i++) { const c = (a + b) / 2; if (tWithin(c, k) < 0.95) a = c; else b = c; } T95[k] = (a + b) / 2; }
+    return T95[k];
+  }
+  const ci = r => r.d ? 0 : t95(r.n - 1) * r.s;                             // the paired 95% t-interval is m ± ci(r) (s is the standard error)
+
+  // the differences are drawn on [-m / 4, m], so that zero is at one fifth of the axis
+  function extent(pairs) {
+    let lo = 0, hi = 0;
+    for (const r of pairs) {
+      lo = Math.min(lo, r.d ? Math.min(...r.d) : r.m - ci(r));
+      hi = Math.max(hi, r.d ? Math.max(...r.d) : r.m + ci(r));
+    }
+    return 1.08 * Math.max(hi, -4 * lo);
+  }
+
+  // the range of a panel's values: the largest is left out while it lies above the others by more than 3 times their spread
+  function robust(values) {
+    const v = values.slice().sort((a, b) => a - b);
+    while (v.length > 2 && v[v.length - 1] - v[v.length - 2] > 3 * (v[v.length - 2] - v[0])) v.pop();
+    return [v[0], v[v.length - 1]];
+  }
+
+  // zero and one or two round values up to m, at least 32 px apart (scale = px per unit)
+  function forestTicks(m, scale) {
+    for (let k = Math.floor(Math.log10(m)) - 1; ; k++) for (const u of [1, 2, 5]) {
+      const step = u * Math.pow(10, k), n = Math.floor(m / step + 1e-9), digits = Math.max(0, -k);
+      if (n > 2) continue;
+      const values = n === 2 && step * scale >= 32 ? [0, step, 2 * step] : [0, n * step];
+      return { values: values.map(v => +v.toFixed(digits)), digits };
+    }
+  }
+
+  // the two outermost multiples in [lo, hi] of the coarsest round step that has two of them there
+  function twoTicks(lo, hi) {
+    for (let k = Math.ceil(Math.log10(hi - lo)); ; k--) for (const u of [5, 2, 1]) {
+      const step = u * Math.pow(10, k), a = Math.ceil(lo / step - 1e-9), b = Math.floor(hi / step + 1e-9), digits = Math.max(0, -k);
+      if (b > a) return { values: [a, b].map(i => +(i * step).toFixed(digits)), digits };
+    }
+  }
+
+  // where on the line y, between xa and xb, a label of w by h is farthest from the obstacles [x, y, radius], and how far
+  function freeSpot(y, xa, xb, w, h, obstacles) {
+    const best = { x: xa + w / 2, room: -Infinity };
+    for (let x = xa + w / 2; x <= xb - w / 2; x += 2) {
+      let d = Infinity;
+      for (const o of obstacles) d = Math.min(d, Math.hypot(Math.max(0, Math.abs(o[0] - x) - w / 2), Math.max(0, Math.abs(o[1] - y) - h / 2)) - o[2]);
+      if (d > best.room) { best.x = x; best.room = d; }
+    }
+    return best;
+  }
+
+  // ---- the scene: where everything is, in px, for a figure cw wide
+  function bandRows(tasks) {                                                // the rows that have a difference in one of the tasks
+    const rows = [];
+    for (const p of PRECONDS) for (const l of LEVELS) if (tasks.some(t => t.pairs.some(r => r.p === p && r.l === l))) rows.push({ p, l });
+    return rows;
+  }
+
+  function forest(t, band, x0, W, top, bottom, rows, ys, dodge) {
+    const task = DATA[t], m = extent(task.pairs), X = v => x0 + W * (0.2 + 0.8 * v / m), tk = forestTicks(m, 0.8 * W / m);
+    return { t, band, x0, x1: x0 + W, top, bottom, zero: X(0),
+             ticks: tk.values.map(v => ({ v, x: X(v), text: v ? fmt(v, tk.digits) : '0' })),
+             rows: task.pairs.map(r => ({ r, y: ys[rows.findIndex(q => q.p === r.p && q.l === r.l)], x: X(r.m), lo: X(r.m - ci(r)), hi: X(r.m + ci(r)),
+                                          dots: r.d ? r.d.map((v, i) => [X(v), (i - (r.d.length - 1) / 2) * dodge]) : null })) };
+  }
+
+  const range = task => robust(task.levels.map(l => l.y).concat(task.muon.y));
+  const yTicks = task => twoTicks(...range(task));
+
+  // the levels of λ are categories, equally spaced, the outer two 6 px inside the panel; short is their names without λ
+  function curve(t, x0, W, top, bottom, title, ticks, short) {
+    const task = DATA[t], [lo, hi] = range(task);
+    const head = task.levels.some(l => l.y > hi) ? 22 : 8, edge = top + 6;  // a value above the range is an off-scale marker at the top edge
+    const X = i => x0 + 6 + i * (W - 12) / (STEPS.length - 1), Y = v => bottom - 8 - (v - lo) / (hi - lo) * (bottom - top - 8 - head);
+    const tk = yTicks(task), muon = Y(task.muon.y), obstacles = [];
+    const lines = PRECONDS.map(p => STEPS.map(s => task.levels.find(l => l.p === p && l.l === s.l)).filter(l => l)).filter(L => L.length).map(L => {
+      const points = L.map(l => ({ l, x: X(STEPS.findIndex(s => s.l === l.l)), y: l.y > hi ? edge : Y(l.y), off: l.y > hi }));
+      let d = '';
+      points.forEach((q, i) => {                                            // straight segments from level to level
+        d += (i ? 'L' : 'M') + px(q.x) + ' ' + px(q.y);
+        if (i) { const a = points[i - 1]; for (let j = 0; j <= 24; j++) obstacles.push([lerp(a.x, q.x, j / 24), lerp(a.y, q.y, j / 24), 1]); }
+      });
+      for (const q of points) obstacles.push(q.off ? [q.x + 18, q.y, 16] : [q.x, q.y, 5.2]);
+      return { p: L[0].p, d, points };
+    });
+    return { t, x0, x1: x0 + W, top, bottom, title, lines, muon,
+             spot: freeSpot(muon, x0, x0 + W, 36, 14, obstacles),
+             yticks: tk.values.map(v => ({ y: Y(v), text: fmt(v, tk.digits) })),
+             xticks: STEPS.map((s, i) => ({ x: X(i), text: ticks ? (short ? s.short : s.l) : null })), lam: ticks && short };
+  }
+
+  // legend items set left to right from x0, on a new line (lead px lower, 18 by default) where one would pass x1; y is the middle of the first line
+  function flow(keys, x0, x1, y, lead) {
+    let x = x0;
+    const items = keys.map(k => {
+      const w = (k.glyph === 'line' || k.glyph === 'muon' ? 24 : k.glyph === 'interval' ? 18 : 12) + 6 + measure(k.text);
+      if (x > x0 && x + w > x1) { x = x0; y += lead || 18; }
+      const item = { k, x, y };
+      x += w + 16;
+      return item;
+    });
+    return { items, bottom: y };
+  }
+
+  function scene(cw, wide) {
+    const gutter = wide ? 120 : 64;                                         // the row labels; below 620 px a preconditioner is named on a row of its own
+    const extra = wide ? Math.max(0, cw - 760) : 0;                         // a figure wider than 760 px spends the width on the gaps and the curves' height
+    // in a row, a curve's value labels sit in the gap left of its panel, at least 12 px clear of the panel before
+    const label = Math.max(...DATA.map(yTicks).map(tk => Math.max(...tk.values.map(v => measure(fmt(v, tk.digits), 'tick')))));
+    const gap = (wide ? Math.max(GAP, label + 18) : GAP) + 0.05 * extra;
+    const cols = wide ? 4 : 2, W = (cw - gutter - (cols - 1) * gap) / cols, colX = j => gutter + j * (W + gap);
+    const pitch = wide ? 30 : 20, sep = 10, C = wide ? Math.round(170 + 0.1 * extra) : Math.round(clamp(0.6 * (cw - gutter), 150, 190));   // narrow, a curve's height grows with the width
+    const bands = wide ? [[0, 1, 2, 3]] : [[0, 1], [2, 3]];
+    const S = { cw, W, gutter, pitch, sep, tick: wide ? 9 : 7, seed: wide ? 4.5 : 4, gutters: [], forests: [], curves: [] };
+    if (wide) S.keys = flow(KEYS, 0, cw, 9);
+    else {                                                                  // below 620 px the marks start a line of their own, and the lines are 22 px apart
+      const a = flow(KEYS.slice(0, 1), 0, cw, 9, 22), b = flow(KEYS.slice(1), 0, cw, a.bottom + 22, 22);
+      S.keys = { items: a.items.concat(b.items), bottom: b.bottom };
+    }
+    let y = S.keys.bottom + (wide ? 11 : 21);
+    // the differences: one band over the tasks that have pairs (CIFAR-10 and CIFAR-100), as wide as the figure allows; below 620 px a band per task, one under the other
+    const paired = DATA.map((t, i) => i).filter(i => DATA[i].pairs.length), nf = wide ? paired.length : 1, fbands = wide ? [paired] : paired.map(t => [t]);
+    const Wf = (cw - gutter - (nf - 1) * gap) / nf, colXf = j => gutter + j * (Wf + gap);
+    fbands.forEach((band, b) => {
+      const rows = bandRows(band.map(t => DATA[t])), top = y + (wide ? 20 : 18), G = [];
+      let yy = top + 4;
+      rows.forEach((r, i) => {
+        const head = !i || r.p !== rows[i - 1].p;
+        if (head && i) yy += sep;
+        const name = head && !wide ? yy + pitch / 2 : null;
+        if (name) yy += pitch;
+        yy += pitch;
+        G.push({ p: r.p, l: r.l, y: yy - pitch / 2, head, name: name || yy - pitch / 2 });
+      });
+      const bottom = yy + 4, ys = G.map(r => r.y);
+      // the axis is named once, at the last band: left of its ticks, or below them where the row labels leave no room
+      const axis = b < fbands.length - 1 ? null : wide ? { x: gutter - 8, y: bottom + 15, anchor: 'end' } : { x: (gutter + cw) / 2, y: bottom + 32, anchor: 'middle' };
+      S.gutters.push({ band: b, axis, rows: G });
+      band.forEach((t, j) => S.forests.push(forest(t, b, colXf(j), Wf, top, bottom, rows, ys, wide ? 5 : 3)));
+      y = bottom + (wide ? 22 : axis ? 44 : 36);                            // narrow: room between the ticks and the title or the legend below
+    });
+    S.lines = flow(LINES, gutter, cw, y + 14, wide ? 18 : 22);              // the preconditioners of the curves
+    y = S.lines.bottom + (wide ? 4 : 8);
+    const head = 30, first = y + head, stack = wide ? bands : [[0], [1], [2], [3]], CW = wide ? W : cw - gutter;
+    // the levels are named in full where the widest name leaves 10 px to the next, else without λ, which then heads the row of names
+    const short = Math.max(...STEPS.map(s => measure(s.l, 'tick'))) + 10 > (CW - 12) / (STEPS.length - 1);
+    stack.forEach((band, b) => {
+      y += head;
+      band.forEach((t, j) => S.curves.push(curve(t, colX(j), CW, y, y + C, true, b === stack.length - 1, short)));
+      y += C;
+    });
+    S.named = S.curves.reduce((a, K) => K.spot.room > a.spot.room ? K : a);  // Muon is named once, in the panel with the most room for it
+    S.lossY = (first + y) / 2;                                              // the middle of the curves, for their label at the left
+    S.H = y + 21;
+    return S;
+  }
+
+  // ---- tooltips
+  const spread = (o, kind) => (o.n > 1 ? 'mean ± ' + kind + ', ' : '') + seeds(o.n);
+  const value = o => fmt(o.m === undefined ? o.y : o.m) + (o.n > 1 ? ' ± ' + fmt(o.s) : '');
+
+  function pairTip(task, r) {
+    const notes = ['preconditioned norm − preconditioned metric', spread(r, r.d ? 'SD' : 'SE')];
+    if (!r.d) notes.push('95% interval ' + fmt(r.m - ci(r)) + ' to ' + fmt(r.m + ci(r)) + ', ' + (r.r ? 'excludes' : 'includes') + ' zero');
+    return { task: task.name, name: r.p, color: INK, level: r.l, value: value(r), notes };
+  }
+
+  const levelTip = (task, l, off) => ({ task: task.name, name: l.p, color: COLOR[l.p], level: l.l, value: value(l),
+                                        notes: ['validation loss, preconditioned metric', spread(l, 'SD')].concat(off ? ['above the scale of the panel'] : []) });
+  const muonTip = task => ({ task: task.name, name: 'Muon', color: INK, level: '', value: value(task.muon), notes: ['validation loss', spread(task.muon, 'SD')] });
+  const tipText = t => (t.task ? t.task + ', ' : '') + t.name + (t.level ? ', ' + t.level : '') + ': ' + (t.value ? t.value + ', ' : '') + t.notes.join(', ');
+
+  // ---- the page
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const svg = $('plot'), root = $('root'), tip = $('tip');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const intro = { on: false, t0: null, t: still.matches ? 600 : 0 };        // the draw-in: 600 ms from the moment the figure is seen
+  const T = { on: false, x: 0, y: 0, tx: 0, ty: 0 };                        // the tooltip follows its mark
+  let S = null, units = [], sweeps = [], labels = [], hot = null, cur = 0, raf = 0, last = 0, size = '';
+
+  function el(parent, name, attrs, text) {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) {
+      if (String(attrs[k]).startsWith('var(')) n.style.setProperty(k, attrs[k]);   // a token: an attribute cannot hold var()
+      else n.setAttribute(k, attrs[k]);
+    }
+    if (text !== undefined) n.textContent = text;
+    return parent.appendChild(n);
+  }
+
+  // a label whose symbols λ, σ̄ and Y are set in italic
+  const SYMBOL = /([λσ]̄?|\bY\b)/;
+  function rich(node, s, make) {
+    s.split(SYMBOL).forEach((part, i) => { if (part) { const n = make(i % 2); n.textContent = part === 'σ̄' ? 'σ' : part; if (part === 'σ̄') n.classList.add('bar'); node.appendChild(n); } });
+    return node;
+  }
+  const svgText = (parent, attrs, s) => rich(el(parent, 'text', attrs), s, m => { const n = document.createElementNS(NS, 'tspan'); if (m) n.setAttribute('class', 'm'); return n; });
+  const htmlText = (node, s) => rich(node, s, m => { const n = document.createElement('span'); if (m) n.className = 'm'; return n; });
+
+  function mark(layer, x, y, nodes) {                                       // a group at (x, y) whose inner group is scaled
+    const g = el(el(layer, 'g', { transform: `translate(${px(x)} ${px(y)})` }), 'g');
+    nodes.push(g);
+    return g;
+  }
+
+  function glyph(g, kind, r, attrs) {                                       // a circle, a square or a diamond of about the same area, r its radius
+    const k = px(r * 0.89), q = px(r * 1.25);
+    return el(g, kind === 'circle' ? 'circle' : kind === 'square' ? 'rect' : 'path', Object.assign(
+      kind === 'circle' ? { r: px(r) } : kind === 'square' ? { x: -k, y: -k, width: 2 * k, height: 2 * k } : { d: `M0 ${-q}L${q} 0L0 ${q}L${-q} 0Z` }, attrs));
+  }
+
+  function shape(g, kind, r, color, hollow, w) {                            // a marker with a ring of w in the background colour and a soft shadow
+    glyph(g, kind, r + w, { fill: BG, filter: 'url(#soft)' });
+    if (hollow) glyph(g, kind, r - w / 2, { fill: BG, stroke: color, 'stroke-width': w });
+    else glyph(g, kind, r, { fill: color });
+  }
+
+  function measure(s, cls) {                                                // the width of a legend's text, or of a text of class cls
+    const n = el(root, 'text', { class: cls || 'key' }, s), w = n.getComputedTextLength();
+    n.remove();
+    return w;
+  }
+
+  function key(layer, item) {                                               // a legend item: its glyph, then its text
+    const k = item.k, g = el(layer, 'g', { transform: `translate(${px(item.x)} ${px(item.y)})` });
+    let w = 12;
+    if (k.glyph === 'band' || k.glyph === 'band-n') el(g, 'rect', { x: 0, y: -6, width: 12, height: 12, rx: 2, fill: k.glyph === 'band' ? 'var(--band)' : 'var(--band-n)' });
+    else if (k.glyph === 'seed') glyph(g, 'circle', 4, { cx: 6, fill: MUTED });
+    else if (k.glyph === 'mean') el(g, 'line', { x1: 6, x2: 6, y1: -6, y2: 6, stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round' });
+    else if (k.glyph === 'interval') { w = 18; el(g, 'line', { x1: 1, x2: 17, stroke: INK, 'stroke-width': 1.6, 'stroke-linecap': 'round' }); }
+    else if (k.glyph === 'resolved') glyph(g, 'circle', 5, { cx: 6, fill: INK });
+    else if (k.glyph === 'open') glyph(g, 'circle', 4.1, { cx: 6, fill: 'none', stroke: INK, 'stroke-width': 1.8 });
+    else if (k.glyph === 'muon') { w = 24; el(g, 'line', { x1: 1, x2: 23, stroke: MUTED, 'stroke-width': 1.2, 'stroke-dasharray': '0.1 4', 'stroke-linecap': 'round' }); }
+    else {
+      w = 24;
+      el(g, 'line', Object.assign({ x1: 1, x2: 23, stroke: COLOR[k.p], 'stroke-width': 1.5, 'stroke-linecap': 'round' }, DASH[k.p] ? { 'stroke-dasharray': DASH[k.p] } : {}));
+      glyph(el(g, 'g', { transform: 'translate(12 0)' }), SHAPE[k.p], 3.6, { fill: COLOR[k.p] });
+    }
+    el(g, 'text', { class: 'key', x: w + 6, y: 4 }, k.text);
+  }
+
+  const grow = (nodes, k) => { for (const n of nodes) n.setAttribute('transform', 'scale(' + Math.round(k * 1000) / 1000 + ')'); };
+
+  function build() {
+    const cw = Math.max(240, svg.parentNode.clientWidth), focused = root.contains(document.activeElement);   // a hidden frame has no width
+    S = scene(cw, document.documentElement.clientWidth >= 620);
+    svg.setAttribute('viewBox', `0 0 ${cw} ${S.H}`);
+    svg.setAttribute('height', S.H);
+    root.textContent = '';
+    units = []; sweeps = []; labels = []; hot = null;
+    hide();
+    const back = el(root, 'g'), marks = el(root, 'g'), hits = el(root, 'g'), half = S.pitch / 2;
+    const add = (u, shape, attrs) => { u.hit = el(hits, shape, Object.assign({ class: 'hit', role: 'img', 'aria-label': tipText(u.tip) }, attrs)); u.h = u.ht = 0; units.push(u); };
+
+    for (const item of S.keys.items) key(back, item);
+    for (const item of S.lines.items) key(back, item);
+    for (const g of S.gutters) {
+      for (const r of g.rows) {
+        if (r.head) {                                                       // the preconditioner: its marker and its name
+          glyph(el(back, 'g', { transform: `translate(5 ${px(r.name)})` }), SHAPE[r.p], 3.6, { fill: INK });
+          el(back, 'text', { x: 14, y: r.name + 4.5 }, r.p);
+        }
+        labels.push({ band: g.band, p: r.p, l: r.l, node: svgText(back, { class: 'level', x: S.gutter - 8, y: r.y + 4, 'text-anchor': 'end' }, r.l) });
+      }
+      if (g.axis) el(back, 'text', { x: px(g.axis.x), y: g.axis.y, 'text-anchor': g.axis.anchor }, 'Loss difference');
+    }
+
+    for (const F of S.forests) {
+      const task = DATA[F.t];
+      el(back, 'text', { class: 'title', x: px(F.x0), y: F.top - 7 }, task.name.toUpperCase());
+      // the two halves of the axis are tinted: where the preconditioned metric is better, and where the preconditioned norm is
+      el(back, 'rect', { x: px(F.zero), y: F.top, width: px(F.x1 - F.zero), height: F.bottom - F.top, fill: 'var(--band)' });
+      el(back, 'rect', { x: px(F.x0), y: F.top, width: px(F.zero - F.x0), height: F.bottom - F.top, fill: 'var(--band-n)' });
+      // a label stays within its column, and an inner tick is left out where its label would come within 4 px of the last one
+      const ticks = F.ticks.map(k => {
+        const n = el(back, 'text', { class: 'tick', y: F.bottom + 15, 'text-anchor': 'middle' }, k.text), w = n.getComputedTextLength();
+        return { k, n, w, x: Math.min(k.x, F.x1 - w / 2) };
+      });
+      const end = ticks[ticks.length - 1];
+      for (const q of ticks) {
+        if (q !== end && q.k.v && q.x + q.w / 2 + 4 > end.x - end.w / 2) { q.n.remove(); continue; }
+        q.n.setAttribute('x', px(q.x));
+        if (q.k.v) el(back, 'line', { x1: px(q.k.x), y1: F.top, x2: px(q.k.x), y2: F.bottom, stroke: MUTED, 'stroke-opacity': 0.45 });   // over the tint, where a hairline does not show
+      }
+      el(back, 'line', { x1: px(F.zero), y1: F.top, x2: px(F.zero), y2: F.bottom, stroke: INK, 'stroke-width': 1.2, 'stroke-linecap': 'round' });
+      for (const R of F.rows) {
+        const r = R.r, nodes = [];
+        const box = { x: px(F.x0), y: px(R.y - half), width: px(F.x1 - F.x0), height: S.pitch };
+        const band = el(back, 'rect', Object.assign({ fill: INK, 'fill-opacity': 0.06, opacity: 0 }, box));
+        let bar = null;
+        if (R.dots) {                                                       // few seeds: one marker per seed, and a tick at their mean
+          for (const d of R.dots) shape(mark(marks, d[0], R.y + d[1], nodes), SHAPE[r.p], S.seed, MUTED, false, 1.6);
+          if (r.n > 1) {
+            const g = mark(marks, R.x, R.y, nodes);
+            el(g, 'line', { y1: -S.tick, y2: S.tick, stroke: BG, 'stroke-width': 3.6, 'stroke-linecap': 'round' });
+            el(g, 'line', { y1: -S.tick, y2: S.tick, stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round' });
+          }
+        } else {                                                            // the mean and its paired 95% t-interval, filled when the interval excludes zero
+          if ((Math.abs(r.m) > ci(r)) !== r.r) console.warn('resolved flag disagrees with the 95% interval', DATA[F.t].name, r.p, r.l);
+          bar = el(marks, 'line', { y1: px(R.y), y2: px(R.y), stroke: INK, 'stroke-width': 1.6, 'stroke-linecap': 'round' });
+          shape(mark(marks, R.x, R.y, nodes), SHAPE[r.p], 5, INK, !r.r, 1.8);
+        }
+        add({ kind: 'pair', t: F.t, band: F.band, p: r.p, l: r.l, key: F.t + '|' + r.p + '|' + r.l, ax: R.x, at: [R.x, R.y - half, R.y + half], tip: pairTip(task, r),
+              reach(x, y) { const d = Math.abs(y - R.y) - half; return x >= F.x0 - 4 && x <= F.x1 + 4 && d <= S.sep / 2 ? Math.max(0, d) : Infinity; },
+              paint(a, h) {
+                grow(nodes, a * (1 + 0.25 * h));
+                band.setAttribute('opacity', px(h));
+                if (bar) { bar.setAttribute('x1', px(lerp(R.x, R.lo, a))); bar.setAttribute('x2', px(lerp(R.x, R.hi, a))); bar.setAttribute('opacity', a ? 1 : 0); }
+              } }, 'rect', box);
+      }
+    }
+
+    el(back, 'text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(11 ${px(S.lossY)}) rotate(-90)` }, 'Validation loss');
+    S.curves.forEach((K, k) => {
+      const task = DATA[K.t], KW = K.x1 - K.x0;
+      if (K.title) el(back, 'text', { class: 'title', x: px(K.x0), y: K.top - 8 }, task.name.toUpperCase());
+      for (const q of K.yticks) {
+        el(back, 'line', { x1: px(K.x0), y1: px(q.y), x2: px(K.x1), y2: px(q.y), stroke: HAIR });
+        el(back, 'text', { class: 'tick', x: px(K.x0 - 6), y: px(q.y + 4), 'text-anchor': 'end' }, q.text);
+      }
+      el(back, 'line', { x1: px(K.x0), y1: K.bottom, x2: px(K.x1), y2: K.bottom, stroke: HAIR });
+      for (const q of K.xticks) {
+        el(back, 'line', { x1: px(q.x), y1: K.bottom, x2: px(q.x), y2: K.bottom + 4, stroke: HAIR });
+        if (!q.text) continue;                                              // a level's name passes its panel's ends by at most 4 px
+        const n = svgText(back, { class: 'tick', y: K.bottom + 15, 'text-anchor': 'middle' }, q.text), w = n.getComputedTextLength();
+        n.setAttribute('x', px(clamp(q.x, K.x0 - 4 + w / 2, K.x1 + 4 - w / 2)));
+      }
+      if (K.lam) svgText(back, { class: 'tick', x: px(K.x0 - 6), y: K.bottom + 15, 'text-anchor': 'end' }, 'λ');
+
+      // the lines are uncovered from the left as the figure draws in
+      const sweep = { x: K.x0 - 8, w: KW + 16 };
+      sweep.rect = el(el(back, 'clipPath', { id: 'sweep' + k }), 'rect', { x: px(sweep.x), y: K.top - 8, width: 0, height: K.bottom - K.top + 16 });
+      sweeps.push(sweep);
+      const lines = el(marks, 'g', { 'clip-path': `url(#sweep${k})` });
+      const muon = el(lines, 'line', { x1: px(K.x0), y1: px(K.muon), x2: px(K.x1), y2: px(K.muon), stroke: MUTED, 'stroke-width': 1.2, 'stroke-dasharray': '0.1 4', 'stroke-linecap': 'round' });
+      for (const L of K.lines) el(lines, 'path', Object.assign({ d: L.d, fill: 'none', stroke: COLOR[L.p], 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, DASH[L.p] ? { 'stroke-dasharray': DASH[L.p] } : {}));
+      const name = K === S.named ? el(marks, 'text', { class: 'on-line', x: px(K.spot.x), y: px(K.muon + 4), 'text-anchor': 'middle' }, 'Muon') : null;
+      const mid = (K.x0 + K.x1) / 2;
+      add({ kind: 'muon', t: K.t, key: K.t + '|Muon', ax: name ? K.spot.x : mid, at: [mid, K.muon - 8, K.muon + 8], tip: muonTip(task),
+            reach: (x, y) => x >= K.x0 && x <= K.x1 && Math.abs(y - K.muon) <= 6 ? 10 : Infinity,
+            paint(a, h) { muon.setAttribute('stroke-width', px(1.2 + 0.8 * h)); if (name) name.setAttribute('opacity', px(a)); } },
+          'rect', { x: px(K.x0), y: px(K.muon - 6), width: px(KW), height: 12 });
+      for (const L of K.lines) for (const q of L.points) {
+        const nodes = [], g = mark(marks, q.x, q.y, nodes);
+        let label = null;
+        if (q.off) {                                                        // off the scale: a caret at the top edge and the value beside it
+          el(g, 'path', { d: 'M0 -5.5L5.5 4L-5.5 4Z', fill: COLOR[L.p], stroke: BG, 'stroke-width': 1.5, 'stroke-linejoin': 'round' });
+          label = el(marks, 'text', { class: 'on-line', x: px(q.x + 9), y: px(q.y + 4), style: 'fill: ' + COLOR[L.p] }, fmt(q.l.y, 2));
+        } else shape(g, SHAPE[L.p], 3.4, COLOR[L.p], false, 1.6);
+        const ring = el(g, 'circle', { r: 6, fill: 'none', stroke: INK, 'stroke-width': 0.9, opacity: 0 });
+        add({ kind: 'level', t: K.t, key: K.t + '|' + L.p + '|' + plain(q.l.l), ax: q.x, at: [q.x, q.y - 10, q.y + 10], tip: levelTip(task, q.l, q.off),
+              reach: (x, y) => Math.hypot(x - q.x, y - q.y),
+              raise: () => marks.appendChild(g.parentNode),
+              paint(a, h) { grow(nodes, a * (1 + 0.45 * h)); ring.setAttribute('opacity', px(h)); if (label) label.setAttribute('opacity', px(a)); } },
+            'circle', { cx: px(q.x), cy: px(q.y), r: 9 });
+      }
+    });
+
+    // one tab stop for the figure, and the arrow keys from mark to mark, task by task
+    const order = { pair: 0, level: 1, muon: 2 };
+    units = units.map((u, i) => [u, i]).sort((a, b) => a[0].t - b[0].t || order[a[0].kind] - order[b[0].kind] || a[1] - b[1]).map(a => a[0]);
+    units.forEach((u, i) => { u.hit.setAttribute('data-i', i); u.hit.setAttribute('tabindex', i === cur ? 0 : -1); });
+    apply();
+    if (focused) units[cur].hit.focus();
+    sizeFrame();
+  }
+
+  // embedded on the same origin, the figure gives its frame the height of its content (which does not depend on the frame's height)
+  function sizeFrame() {
+    let f = null;
+    try { f = window.frameElement; } catch (e) { return; }                  // cross-origin: the frame keeps its height attribute
+    if (!f) return;
+    const h = Math.ceil(document.body.getBoundingClientRect().bottom + window.scrollY);
+    if (Math.abs(f.getBoundingClientRect().height - h) > 1) f.style.height = h + 'px';
+  }
+
+  // ---- motion: the draw-in runs on a clock, everything else follows its target with a time constant of 90 ms
+  function apply() {
+    for (const u of units) {
+      const a = intro.t >= 600 ? 1 : ease((intro.t - 330 * u.ax / S.cw) / 270);   // a mark appears when the sweep reaches it
+      if (a !== u.a || u.h !== u.shown) { u.paint(a, u.h); u.a = a; u.shown = u.h; }
+    }
+    for (const s of sweeps) s.rect.setAttribute('width', px(clamp(S.cw * intro.t / 330 - s.x, 0, s.w)));
+    tip.style.transform = `translate(${px(T.x)}px, ${px(T.y)}px)`;
+  }
+
+  function frame(now) {
+    const k = 1 - Math.exp(-(last ? Math.min(100, now - last) : 16) / 90);
+    let busy = false;
+    if (intro.on && intro.t < 600) {
+      if (intro.t0 === null) intro.t0 = now;                                // the clock starts with the first frame
+      intro.t = Math.min(600, now - intro.t0);
+      busy = intro.t < 600;
+    }
+    for (const u of units) if (u.h !== u.ht) { u.h = Math.abs(u.ht - u.h) < 0.005 ? u.ht : u.h + (u.ht - u.h) * k; busy = true; }
+    for (const c of ['x', 'y']) if (T[c] !== T['t' + c]) { T[c] = Math.abs(T['t' + c] - T[c]) < 0.3 ? T['t' + c] : T[c] + (T['t' + c] - T[c]) * k; busy = true; }
+    apply();
+    last = busy ? now : 0;
+    raf = busy ? requestAnimationFrame(frame) : 0;                          // the loop stops at rest
+  }
+
+  function finish() {                                                       // the marks must not stay hidden when no frame comes (a throttled frame, printing)
+    if (intro.t < 600) { intro.on = true; intro.t = 600; apply(); }
+  }
+
+  function kick() {
+    if (still.matches) {                                                    // reduced motion: everything at once
+      if (intro.on) intro.t = 600;
+      for (const u of units) u.h = u.ht;
+      T.x = T.tx; T.y = T.ty;
+      apply();
+    } else if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  // ---- hover and focus: the mark grows, its counterpart in the other row of the task with it, and a tooltip names it
+  function show(u) {
+    const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return tip.appendChild(d); };
+    tip.textContent = '';
+    if (u.tip.task) line('task', u.tip.task);
+    const name = document.createElement('b');
+    name.textContent = u.tip.name;
+    name.style.color = u.tip.color;
+    htmlText(line('head', ''), u.tip.level && ', ' + u.tip.level).prepend(name);
+    if (u.tip.value) line('value', u.tip.value);
+    for (const n of u.tip.notes) htmlText(line('note', ''), n);
+    const w = tip.offsetWidth, above = u.at[1] - tip.offsetHeight - 6;
+    T.tx = Math.max(0, clamp(u.at[0] - w / 2, 0, S.cw - w));   // a tooltip wider than the figure starts at its left edge
+    T.ty = above < 0 ? u.at[2] + 6 : above;
+    if (!T.on) { T.x = T.tx; T.y = T.ty; apply(); }                         // it appears in place and glides from mark to mark
+    T.on = true;
+    tip.classList.add('on');
+  }
+
+  function hide() {
+    T.on = false;
+    tip.classList.remove('on');
+  }
+
+  function setHot(u) {
+    if (u === hot) return;
+    hot = u;
+    for (const v of units) {
+      v.ht = u && (v === u || (v.key === u.key && v.kind !== u.kind)) ? 1 : 0;
+      if (v.ht && v.raise) v.raise();
+    }
+    for (const g of labels) g.node.classList.toggle('on', units.some(v => v.ht && v.kind === 'pair' && v.band === g.band && v.p === g.p && v.l === g.l));
+    if (u) show(u); else hide();
+    kick();
+  }
+
+  function pick(e) {                                                        // the mark under the pointer, or the nearest within 18 px
+    const box = svg.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    let best = null, dist = 18;
+    for (const u of units) { const d = u.reach(x, y); if (d < dist) { dist = d; best = u; } }
+    return best;
+  }
+
+  svg.addEventListener('pointermove', e => setHot(pick(e)));
+  svg.addEventListener('pointerdown', e => setHot(pick(e)));
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') setHot(null); });   // a tap keeps its tooltip
+  document.addEventListener('pointerdown', e => { if (!svg.contains(e.target)) setHot(null); });
+  // focus is heard on the frame around the plot: an SVG element with a focus listener is itself a tab stop in Chromium
+  svg.parentNode.addEventListener('focusin', e => {
+    const i = e.target.getAttribute('data-i');
+    if (i === null) return;
+    units[cur].hit.setAttribute('tabindex', -1);
+    cur = +i;
+    units[cur].hit.setAttribute('tabindex', 0);
+    setHot(units[cur]);
+  });
+  svg.parentNode.addEventListener('focusout', () => setHot(null));
+  svg.addEventListener('keydown', e => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const i = e.key === 'Home' ? 0 : e.key === 'End' ? units.length - 1 : step ? clamp(cur + step, 0, units.length - 1) : -1;
+    if (e.key === 'Escape') setHot(null);
+    if (i < 0) return;
+    e.preventDefault();
+    units[i].hit.focus();
+  });
+
+  // the figure is drawn at its pixel width, so it is laid out again when the width changes
+  function fit() {
+    const key = svg.parentNode.clientWidth + '|' + document.documentElement.clientWidth;
+    if (key !== size) { size = key; build(); }
+  }
+  new ResizeObserver(fit).observe(svg.parentNode);
+  window.addEventListener('resize', fit);
+  window.addEventListener('beforeprint', finish);
+  window.addEventListener('load', sizeFrame);
+  const refit = () => { size = ''; fit(); };                                // the legends are set by the width of their text, so a font that arrives lays them out again
+  if (document.fonts) { document.fonts.ready.then(refit); document.fonts.addEventListener('loadingdone', refit); }
+  fit();
+  new IntersectionObserver((entries, o) => {                                // the figure draws in when it is first seen
+    if (entries.some(e => e.isIntersecting)) { o.disconnect(); intro.on = true; kick(); setTimeout(finish, 1500); }
+  }, { threshold: 0.2 }).observe(svg);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,885 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loss of the preconditioned metric along training on four tasks</title>
+<!-- Interactive figure "Curves".  Self-contained: no external scripts or data.  Embedded in a page of the same origin, it takes the page's theme
+     (data-theme on its <html>), background and Roboto stylesheet; on its own it follows the reader's system setting.
+     The data are the curves of figs/curves_data.json (means over seeds), rounded to 4 decimals.
+     The figure fills the width of its frame.  Embedded on the same origin, it sets the height of its own iframe to that of its content.
+     Content height: 378 px at a frame width of 1072 px, 378 px at 776 px (378 px from 620 px up: four panels in a row),
+     1132 px at 380 px and 1012 px at 320 px (below 620 px: one panel to a row).
+     Fallback height attribute of the iframe, before the script runs: 378. -->
+<script>try { if (window.parent !== window && window.parent.document.documentElement) document.documentElement.classList.add('embedded'); } catch (e) {}  /* embedded on the same origin: the page's own background shows through, also while the site fades it */</script>
+<style>
+  /* every colour of the figure; --bg is replaced by the embedding page's own background */
+  :root { color-scheme: light; --bg: #ffffff; --ink: #1c1b22; --lam1: #b9cff0; --lam2: #84abe4; --step: #4f86d6; --muted: #85828f; --hair: #d9d6e0; --paper: #ece8df;
+          --shadow: #1c1b22; --shadow-a: 0.26; --tip-shadow: rgba(28, 27, 34, .12);
+          --sans: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          --math: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #07090c; --ink: #d9d4c7; --lam1: #1b6b67; --lam2: #25918b; --step: #2fb8b0; --muted: #8a8780; --hair: #2a2d32; --paper: #161c24;
+          --shadow: #000000; --shadow-a: 0.4; --tip-shadow: rgba(0, 0, 0, .35); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  html.embedded, html.embedded body { background: transparent; }
+  body { padding: 8px 10px; overflow-x: hidden; color: var(--ink); font: 13px/1.4 var(--sans); -webkit-text-size-adjust: 100%; }
+  .math { font-family: var(--math); }                                       /* λ and σ̄ in italic */
+  .math .it { font-style: italic; }
+  .bar { text-decoration: overline; text-decoration-thickness: 1px; }
+  html.sized { overflow: hidden; }                                          /* the frame takes the height of the figure: no scrollbar */
+  .fig { position: relative; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #plot { display: block; width: 100%; overflow: visible; outline: none; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  #plot .ring { fill: none; stroke: var(--ink); stroke-width: 1.2; opacity: 0; }   /* keyboard focus is shown at the point, not round the plot */
+  #plot:focus-visible .ring { opacity: 1; }
+  #plot:focus-visible .hair { stroke: var(--ink); }
+  #soft feDropShadow { flood-color: var(--shadow); flood-opacity: var(--shadow-a); }
+  text { font: 14px var(--sans); fill: var(--ink); font-variant-numeric: tabular-nums; }
+  text.tick { font-size: 13px; fill: var(--muted); }
+  text.title { font-size: 13px; fill: var(--muted); letter-spacing: .07em; }
+  text.name { font-size: 13px; }
+  #tip { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--bg); border: 1px solid var(--hair);
+         border-radius: 6px; padding: 6px 10px 7px; font-size: 12px; box-shadow: 0 2px 10px var(--tip-shadow); opacity: 0; visibility: hidden;
+         transition: opacity .12s ease-out, visibility 0s linear .12s; }
+  #tip.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+  #tip svg { display: inline-block; width: 14px; height: 8px; margin-right: 6px; overflow: visible; }
+  #tip .value { font-size: 13px; font-variant-numeric: tabular-nums; }
+  #tip .note { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* the controls */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 8px; }
+  .seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: 999px; }
+  .seg label { position: relative; flex: 1 1 auto; min-width: 0; text-align: center; }
+  .seg input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .seg span { display: block; padding: 2px 9px; border-radius: 999px; line-height: 18px; color: var(--muted); white-space: nowrap;
+              transition: background-color 140ms ease-out, color 140ms ease-out; }
+  .seg input:checked + span { background: var(--paper); color: var(--ink); }
+  .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .switch { position: relative; display: flex; align-items: center; gap: 7px; height: 28px; white-space: nowrap; }
+  .switch input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .switch i { position: relative; flex: none; width: 28px; height: 16px; border: 1px solid var(--hair); border-radius: 999px; background: var(--bg);
+              transition: background-color 140ms ease-out; }
+  .switch i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted);
+                     transition: transform 140ms ease-out, background-color 140ms ease-out; }
+  .switch span { color: var(--muted); transition: color 140ms ease-out; }
+  .switch input:checked + i { background: var(--paper); }
+  .switch input:checked + i::after { transform: translateX(12px); background: var(--ink); }
+  .switch input:checked ~ span { color: var(--ink); }
+  .switch input:focus-visible + i { outline: 2px solid var(--ink); outline-offset: 1px; }
+  @media (min-width: 620px) { .controls { padding-left: 50px; } }
+  @media (max-width: 400px) {
+    .controls { gap: 6px 10px; font-size: 12px; }
+    .seg span { padding: 2px 6px; }
+  }
+  @media (max-width: 619px) { .controls { row-gap: 10px; } }               /* the rows of controls apart */
+  @media (prefers-reduced-motion: reduce) { #tip, #tip.on, .seg span, .switch i, .switch i::after, .switch span { transition: none; } }
+</style>
+<script>
+// the theme: the embedding page's data-theme and background when it is of the same origin, else the reader's system setting
+(function () {
+  'use strict';
+  const doc = document.documentElement, system = window.matchMedia('(prefers-color-scheme: dark)');
+  let host = null, key = '';
+  try { if (window.parent !== window && parent.document.documentElement) host = parent.document; } catch (e) { host = null; }
+  function apply() {
+    let dark = system.matches, bg = '';
+    if (host) try {
+      dark = true;
+      if (host.body) {                                                      // a page that fades its background: its own colour once the fade ends
+        const fade = host.body.getAnimations().filter(a => a.transitionProperty === 'background-color' && a.playState === 'running');
+        if (fade.length) Promise.allSettled(fade.map(a => a.finished)).then(apply);
+        else bg = host.defaultView.getComputedStyle(host.body).backgroundColor;
+      }
+    } catch (e) { bg = ''; }
+    if (/^rgba\(.*,\s*0\)$|^transparent$/.test(bg)) bg = '';            // a page whose body has no background of its own
+    if (dark + '|' + bg === key) return;
+    key = dark + '|' + bg;
+    doc.setAttribute('data-theme', dark ? 'dark' : 'light');
+    if (bg) doc.style.setProperty('--bg', bg); else doc.style.removeProperty('--bg');
+    document.dispatchEvent(new Event('figtheme'));
+  }
+  if (host) {
+    try {
+      const font = host.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"]');   // the page's Roboto
+      if (font) document.head.appendChild(font.cloneNode());
+      new MutationObserver(apply).observe(host.documentElement, { attributes: true });
+    } catch (e) { /* the theme is still read once */ }
+  } else system.addEventListener('change', apply);
+  apply();
+})();
+</script>
+
+<script>
+// on the site every figure is drawn at once: the draw-in on first sight left the panels empty for a moment
+window.IntersectionObserver = class { constructor(cb) { this.cb = cb; } observe(el) { Promise.resolve().then(() => this.cb([{ isIntersecting: true, intersectionRatio: 1, target: el }], this)); } unobserve() {} disconnect() {} };
+// the site's own fonts: its @font-face rules are copied from the page around the figure
+try {
+  let css = '';
+  for (const sheet of parent.document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule' && /IBM Plex Mono|Source Serif 4/.test(r.style.fontFamily))
+      css += r.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, sheet.href || parent.document.baseURI).href + '")');
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+} catch (e) {}
+</script>
+<style>
+:root, :root[data-theme="dark"] { --sans: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; --math: 'Source Serif 4 Variable', Georgia, serif; }
+body { padding-left: 0 !important; padding-right: 0 !important; font-family: var(--sans) !important; font-size: 11.5px !important; letter-spacing: 0.01em; }
+body > .wrap, body > .fig { margin-left: 0 !important; margin-right: auto !important; }
+svg text { font-family: var(--sans) !important; font-size: 11px !important; }
+svg text.math, svg text .i, svg tspan[font-style="italic"], i { font-family: var(--math) !important; }
+svg text.math { font-size: 13px !important; }
+button, .seg, .seg span, .stat { border-radius: 2px !important; }
+button, .seg span, .seg label { font-size: 11px !important; letter-spacing: 0.02em; }
+button { background: transparent !important; }
+button:hover { border-color: var(--drag) !important; color: var(--drag) !important; }
+.seg input:checked + span, .seg [aria-pressed="true"], .seg .on { background: transparent !important; color: var(--drag) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drag) 55%, transparent); }
+.stat .lab, .ctl label, .key, .legend { font-size: 10.5px !important; letter-spacing: 0.02em; }
+.stat .lab { white-space: normal !important; line-height: 14px !important; }
+.stat .val { font-size: 17px !important; line-height: 22px !important; font-weight: 400 !important; }
+input[type=range] { -webkit-appearance: none !important; appearance: none !important; height: 22px !important; background: transparent !important; cursor: pointer; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+input[type=range]:disabled { opacity: 0.35; }
+@media (min-width: 620px) { .wrap > .body { grid-template-columns: minmax(0, 1fr) 132px !important; } }   /* Figure 3: room for the mono labels of its two sliders */
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="fig">
+    <svg id="plot" tabindex="0" role="group" aria-label="Loss along training on four tasks, one line for each level of the weight λ of the Preconditioned metric, from λ = ∞ (dashed) to λ → 0, and a dotted line for Muon. The arrow keys move along a line and between the lines, Page Up and Page Down between the tasks.">
+      <defs>
+        <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="1" stdDeviation="1.1"/></filter>
+      </defs>
+      <g id="root"></g>
+    </svg>
+    <div id="tip" aria-hidden="true"></div>
+  </div>
+  <div class="controls">
+    <div class="seg" role="radiogroup" aria-label="Preconditioner">
+      <label><input type="radio" name="precond" value="Adam" checked><span>Adam</span></label>
+      <label><input type="radio" name="precond" value="Shampoo"><span>Shampoo</span></label>
+      <label><input type="radio" name="precond" value="SOAP"><span>SOAP</span></label>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="Loss">
+      <label><input type="radio" name="loss" value="v" checked><span>Validation</span></label>
+      <label><input type="radio" name="loss" value="t"><span>Training</span></label>
+    </div>
+    <label class="switch"><input type="checkbox" id="zoom" checked><i></i><span>Zoom on the end</span></label>
+  </div>
+  <p class="sr" id="status" aria-live="polite"></p>
+</div>
+<script>
+(function () {
+  'use strict';
+  // per task: the logged steps, and for Muon and each (preconditioner, level) the training loss t and the validation loss v at these steps
+  const DATA = [
+    { key: "nanogpt", name: "NanoGPT",
+      steps: [0, 125, 250, 375, 500, 625, 750, 875, 1000, 1125, 1250, 1375, 1500, 1625, 1750, 1875, 2000, 2125, 2250, 2375, 2500, 2625, 2750, 2875, 2949, 2974, 2999, 3000, 3024, 3049, 3074, 3099, 3124, 3125, 3149, 3174, 3199, 3224, 3249],
+      muon: { t: [10.0822, 4.7408, 4.1761, 3.9525, 3.8317, 3.7547, 3.7053, 3.6563, 3.6203, 3.589, 3.5641, 3.5299, 3.5031, 3.4781, 3.4491, 3.4292, 3.4106, 3.3896, 3.3736, 3.3568, 3.3383, 3.3219, 3.3078, 3.2898, 3.2819, 3.2787, 3.2765, 3.2763, 3.2732, 3.2702, 3.2675, 3.2654, 3.2622, 3.2621, 3.2602, 3.2585, 3.2568, 3.2555, 3.2552],
+              v: [10.3568, 4.7776, 4.2048, 3.9786, 3.8599, 3.7809, 3.7281, 3.6873, 3.6486, 3.6181, 3.584, 3.5584, 3.5301, 3.5073, 3.4837, 3.4635, 3.4442, 3.4264, 3.4077, 3.3907, 3.3742, 3.357, 3.341, 3.3255, 3.3163, 3.3135, 3.311, 3.3108, 3.3075, 3.3048, 3.3024, 3.3, 3.2977, 3.2976, 3.2954, 3.2936, 3.292, 3.2908, 3.2903] },
+      series: {
+        Adam: {
+          "λ = ∞": { t: [10.0822, 5.1054, 4.5618, 4.2073, 4.0304, 3.9266, 3.8525, 3.7923, 3.7432, 3.7097, 3.6681, 3.6413, 3.6087, 3.5788, 3.5546, 3.5204, 3.5016, 3.4806, 3.4586, 3.4421, 3.4215, 3.4042, 3.3882, 3.3701, 3.3609, 3.3578, 3.3555, 3.3554, 3.3511, 3.3484, 3.3459, 3.3434, 3.3396, 3.3395, 3.3374, 3.335, 3.3334, 3.332, 3.3313],
+            v: [10.3568, 5.1674, 4.5955, 4.2384, 4.0632, 3.9546, 3.8819, 3.8239, 3.7755, 3.7405, 3.6949, 3.6727, 3.6372, 3.6048, 3.5822, 3.5561, 3.5349, 3.5181, 3.4957, 3.4771, 3.4595, 3.4408, 3.4238, 3.4077, 3.3976, 3.3951, 3.392, 3.392, 3.3878, 3.3853, 3.3827, 3.3801, 3.3776, 3.3775, 3.375, 3.3729, 3.3711, 3.3697, 3.369] },
+          "λ = σ̄": { t: [10.0822, 4.8514, 4.2332, 4.0182, 3.8921, 3.8061, 3.7531, 3.7014, 3.6626, 3.6274, 3.5969, 3.5642, 3.5365, 3.5148, 3.4815, 3.4621, 3.4386, 3.4202, 3.4027, 3.3858, 3.3664, 3.349, 3.3332, 3.3155, 3.3071, 3.3037, 3.3013, 3.3011, 3.2973, 3.2947, 3.2921, 3.2898, 3.2865, 3.2864, 3.2845, 3.2824, 3.2809, 3.2795, 3.279],
+            v: [10.3568, 4.9017, 4.2678, 4.0483, 3.92, 3.8331, 3.782, 3.7327, 3.6926, 3.6586, 3.6226, 3.5958, 3.566, 3.5408, 3.5177, 3.4956, 3.4761, 3.4583, 3.4392, 3.4214, 3.4038, 3.3861, 3.3692, 3.3534, 3.3438, 3.3408, 3.3382, 3.338, 3.3345, 3.3317, 3.3291, 3.3267, 3.3243, 3.3243, 3.3219, 3.32, 3.3184, 3.3171, 3.3166] },
+          "λ = σ̄/2": { t: [10.0822, 4.7839, 4.1843, 3.9776, 3.8582, 3.7801, 3.7256, 3.6769, 3.6391, 3.6081, 3.5744, 3.5476, 3.5177, 3.5019, 3.4663, 3.4459, 3.4231, 3.4026, 3.387, 3.37, 3.3503, 3.333, 3.3182, 3.3007, 3.2917, 3.2887, 3.2865, 3.2862, 3.2827, 3.2799, 3.2773, 3.2751, 3.2715, 3.2714, 3.2694, 3.2676, 3.2659, 3.2647, 3.2643],
+            v: [10.3568, 4.8265, 4.2146, 4.0042, 3.884, 3.8048, 3.7545, 3.7091, 3.669, 3.6371, 3.602, 3.5753, 3.547, 3.5229, 3.4998, 3.4775, 3.4579, 3.4396, 3.4212, 3.4034, 3.3862, 3.3686, 3.3517, 3.3358, 3.3264, 3.3236, 3.3209, 3.3207, 3.3173, 3.3145, 3.312, 3.3096, 3.3072, 3.3072, 3.3049, 3.3031, 3.3014, 3.3002, 3.2997] },
+          "λ → 0": { t: [10.0822, 4.5376, 4.0531, 3.8861, 3.7904, 3.7213, 3.6778, 3.6407, 3.6008, 3.5759, 3.5467, 3.517, 3.4916, 3.4781, 3.4421, 3.4208, 3.4032, 3.3819, 3.3668, 3.3508, 3.3313, 3.3147, 3.2996, 3.283, 3.2748, 3.2718, 3.2693, 3.2691, 3.2657, 3.2631, 3.2605, 3.2587, 3.2555, 3.2554, 3.2534, 3.2516, 3.2501, 3.2488, 3.2484],
+            v: [10.3568, 4.5762, 4.0843, 3.9145, 3.817, 3.7483, 3.7061, 3.6671, 3.631, 3.6045, 3.5714, 3.5467, 3.5195, 3.4976, 3.4752, 3.4545, 3.4361, 3.4186, 3.4011, 3.3843, 3.3674, 3.3503, 3.334, 3.319, 3.3099, 3.3069, 3.3045, 3.3043, 3.301, 3.2984, 3.296, 3.2937, 3.2914, 3.2914, 3.2892, 3.2874, 3.2859, 3.2848, 3.2843] },
+        },
+        Shampoo: {
+          "λ = ∞": { t: [10.0822, 5.2432, 4.8301, 4.6119, 4.4293, 4.2508, 4.1176, 4.3151, 4.0264, 3.9715, 3.9002, 3.8614, 3.8182, 3.7781, 3.7363, 3.7002, 3.6754, 3.65, 3.6221, 3.5982, 3.5773, 3.555, 3.5374, 3.5166, 3.5051, 3.503, 3.4991, 3.4985, 3.494, 3.492, 3.4879, 3.485, 3.4814, 3.4813, 3.4784, 3.4755, 3.4729, 3.4708, 3.47],
+            v: [10.3568, 5.3027, 4.8584, 4.6316, 4.455, 4.2724, 4.1498, 4.3413, 4.0555, 3.9991, 3.9314, 3.8934, 3.8469, 3.8052, 3.7687, 3.7361, 3.7124, 3.6873, 3.6583, 3.6344, 3.615, 3.5917, 3.5724, 3.5546, 3.5426, 3.5398, 3.5364, 3.5357, 3.5309, 3.5283, 3.525, 3.5216, 3.5185, 3.5184, 3.515, 3.5125, 3.51, 3.5081, 3.5071] },
+          "λ = σ̄": { t: [10.0822, 4.8258, 4.1887, 3.9704, 3.8531, 3.7771, 3.7256, 3.6794, 3.6418, 3.6125, 3.5797, 3.5496, 3.5236, 3.4981, 3.4718, 3.4481, 3.4267, 3.4065, 3.3928, 3.3757, 3.3543, 3.3364, 3.3201, 3.3034, 3.2944, 3.2918, 3.2892, 3.289, 3.2854, 3.2829, 3.2802, 3.2779, 3.2747, 3.2746, 3.2725, 3.2705, 3.269, 3.2677, 3.2672],
+            v: [10.3568, 4.8739, 4.2204, 3.9995, 3.8826, 3.8041, 3.7552, 3.7103, 3.6728, 3.6416, 3.6063, 3.5793, 3.5509, 3.5268, 3.5035, 3.4821, 3.4624, 3.4447, 3.4255, 3.4082, 3.3904, 3.3727, 3.3559, 3.3398, 3.3305, 3.3275, 3.3248, 3.3246, 3.3211, 3.3184, 3.3158, 3.3134, 3.3111, 3.311, 3.3087, 3.3069, 3.3052, 3.304, 3.3035] },
+          "λ = σ̄/2": { t: [10.0822, 4.7682, 4.1491, 3.9427, 3.8323, 3.7554, 3.7051, 3.6681, 3.6243, 3.5931, 3.562, 3.5318, 3.5066, 3.4855, 3.4528, 3.4309, 3.4125, 3.3914, 3.374, 3.3585, 3.3379, 3.3214, 3.3052, 3.2878, 3.2793, 3.2765, 3.2741, 3.2739, 3.2706, 3.2679, 3.2652, 3.2632, 3.2599, 3.2598, 3.2579, 3.256, 3.2544, 3.2532, 3.2528],
+            v: [10.3568, 4.8153, 4.1809, 3.9716, 3.8599, 3.782, 3.7347, 3.6914, 3.655, 3.624, 3.5894, 3.5621, 3.534, 3.5105, 3.4875, 3.466, 3.4467, 3.4288, 3.41, 3.3928, 3.3752, 3.3577, 3.341, 3.3252, 3.3158, 3.3129, 3.3102, 3.31, 3.3066, 3.304, 3.3015, 3.2993, 3.2968, 3.2968, 3.2946, 3.2927, 3.2912, 3.29, 3.2895] },
+          "λ → 0": { t: [10.0822, 4.5886, 4.0658, 3.8972, 3.8003, 3.7299, 3.6888, 3.646, 3.61, 3.5805, 3.5523, 3.522, 3.4959, 3.479, 3.4472, 3.4245, 3.4054, 3.3842, 3.3737, 3.3536, 3.3337, 3.3163, 3.301, 3.284, 3.2752, 3.2722, 3.2701, 3.2698, 3.2667, 3.2639, 3.2612, 3.2593, 3.2559, 3.2558, 3.254, 3.2523, 3.2509, 3.2496, 3.2492],
+            v: [10.3568, 4.6323, 4.0984, 3.9268, 3.8274, 3.7572, 3.7143, 3.6749, 3.6402, 3.6104, 3.578, 3.5525, 3.5259, 3.503, 3.4798, 3.4588, 3.44, 3.4221, 3.404, 3.3872, 3.3699, 3.3528, 3.3362, 3.3207, 3.3116, 3.3087, 3.3062, 3.306, 3.3026, 3.3, 3.2976, 3.2952, 3.293, 3.2929, 3.2908, 3.289, 3.2875, 3.2863, 3.2858] },
+        },
+        SOAP: {
+          "λ = ∞": { t: [10.0822, 5.1916, 4.3689, 4.0257, 3.8771, 3.7883, 3.7285, 3.6806, 3.6387, 3.606, 3.576, 3.5465, 3.519, 3.4935, 3.4627, 3.4414, 3.4229, 3.4023, 3.3854, 3.3707, 3.3497, 3.3335, 3.3191, 3.3019, 3.2937, 3.2914, 3.2887, 3.2886, 3.2853, 3.2829, 3.2799, 3.2779, 3.2748, 3.2747, 3.2726, 3.2707, 3.2691, 3.2679, 3.2674],
+            v: [10.3568, 5.2504, 4.4053, 4.0565, 3.9098, 3.8182, 3.7587, 3.7113, 3.671, 3.6365, 3.6027, 3.5759, 3.5493, 3.5218, 3.4989, 3.4778, 3.4584, 3.4405, 3.4217, 3.4044, 3.3876, 3.3704, 3.3546, 3.3392, 3.3303, 3.3276, 3.3248, 3.3247, 3.3214, 3.319, 3.3163, 3.314, 3.3118, 3.3118, 3.3096, 3.3078, 3.3063, 3.3051, 3.3046] },
+          "λ = σ̄": { t: [10.0822, 4.534, 4.0586, 3.8865, 3.7881, 3.7182, 3.6728, 3.6342, 3.5961, 3.5666, 3.5366, 3.5088, 3.4876, 3.4574, 3.4297, 3.41, 3.3918, 3.3716, 3.3555, 3.3386, 3.3202, 3.3026, 3.2872, 3.2703, 3.2619, 3.2587, 3.2563, 3.2561, 3.2528, 3.2504, 3.2474, 3.2453, 3.242, 3.242, 3.24, 3.238, 3.2362, 3.235, 3.2345],
+            v: [10.3568, 4.588, 4.0949, 3.9178, 3.8173, 3.7472, 3.6999, 3.66, 3.6264, 3.5962, 3.5639, 3.5384, 3.513, 3.4886, 3.4663, 3.4456, 3.4272, 3.4089, 3.3909, 3.3739, 3.3569, 3.3392, 3.3229, 3.307, 3.2978, 3.2946, 3.2921, 3.2919, 3.2886, 3.286, 3.2833, 3.2809, 3.2785, 3.2784, 3.2762, 3.2744, 3.2728, 3.2716, 3.2711] },
+          "λ = σ̄/2": { t: [10.0822, 4.5981, 4.0676, 3.8906, 3.7875, 3.7173, 3.6769, 3.6293, 3.596, 3.5662, 3.5371, 3.5092, 3.4828, 3.4577, 3.4306, 3.41, 3.391, 3.3717, 3.356, 3.3397, 3.3206, 3.3039, 3.2883, 3.2713, 3.2626, 3.2597, 3.2574, 3.2572, 3.2541, 3.2514, 3.2487, 3.2463, 3.2433, 3.2431, 3.2412, 3.2394, 3.2377, 3.2364, 3.236],
+            v: [10.3568, 4.6419, 4.1005, 3.9199, 3.8164, 3.7469, 3.6995, 3.6604, 3.6256, 3.596, 3.5634, 3.5386, 3.5114, 3.4883, 3.4656, 3.4455, 3.4265, 3.4087, 3.3903, 3.3734, 3.3562, 3.3391, 3.3225, 3.3069, 3.2976, 3.2946, 3.292, 3.2919, 3.2886, 3.2859, 3.2833, 3.2809, 3.2786, 3.2785, 3.2764, 3.2746, 3.273, 3.2718, 3.2713] },
+          "λ → 0": { t: [10.0822, 4.5236, 4.0417, 3.8797, 3.7823, 3.7149, 3.6678, 3.6312, 3.5953, 3.5658, 3.5408, 3.511, 3.4807, 3.4605, 3.4327, 3.4122, 3.3938, 3.3743, 3.3574, 3.3419, 3.3232, 3.3069, 3.2911, 3.2751, 3.2667, 3.2635, 3.2614, 3.2612, 3.2578, 3.2549, 3.2527, 3.2507, 3.2476, 3.2475, 3.2455, 3.2438, 3.2422, 3.2409, 3.2404],
+            v: [10.3568, 4.5597, 4.0744, 3.9063, 3.8099, 3.7422, 3.6958, 3.6601, 3.6251, 3.597, 3.5644, 3.5403, 3.5114, 3.4904, 3.4675, 3.4476, 3.4287, 3.4112, 3.3928, 3.3764, 3.3595, 3.3422, 3.326, 3.3107, 3.3016, 3.2988, 3.2961, 3.296, 3.2928, 3.2901, 3.2877, 3.2853, 3.283, 3.2829, 3.2809, 3.2791, 3.2775, 3.2764, 3.2759] },
+        },
+      } },
+    { key: "sft", name: "Fine-tuning",
+      steps: [0, 100, 200, 300, 400, 500, 600, 700, 792],
+      muon: { t: [1.3474, 1.2791, 1.2436, 1.2123, 1.1723, 1.144, 1.119, 1.1038, 1.0936],
+              v: [1.3561, 1.3403, 1.3413, 1.336, 1.3276, 1.3178, 1.309, 1.3029, 1.3002] },
+      series: {
+        Adam: {
+          "λ = ∞": { t: [1.3473, 1.2928, 1.2619, 1.2325, 1.1925, 1.1669, 1.1411, 1.1261, 1.1157],
+            v: [1.3562, 1.3524, 1.3508, 1.3436, 1.3338, 1.3221, 1.312, 1.3051, 1.302] },
+          "λ = σ̄": { t: [1.3478, 1.2777, 1.248, 1.2234, 1.1937, 1.1745, 1.1573, 1.1477, 1.1413],
+            v: [1.3565, 1.3254, 1.3234, 1.3194, 1.3135, 1.3073, 1.3017, 1.2982, 1.2967] },
+          "λ = σ̄/2": { t: [1.3478, 1.2753, 1.2432, 1.2165, 1.1841, 1.1628, 1.1439, 1.133, 1.126],
+            v: [1.3564, 1.3268, 1.3253, 1.3209, 1.3147, 1.3081, 1.3019, 1.2984, 1.2964] },
+          "λ → 0": { t: [1.3477, 1.2752, 1.2429, 1.216, 1.1832, 1.1618, 1.1427, 1.1318, 1.1246],
+            v: [1.3566, 1.3268, 1.3254, 1.321, 1.3149, 1.3079, 1.3019, 1.2983, 1.2964] },
+        },
+        Shampoo: {
+          "λ = ∞": { t: [1.3475, 1.2927, 1.2716, 1.2566, 1.2389, 1.2278, 1.2183, 1.2132, 1.2097],
+            v: [1.3562, 1.3214, 1.3182, 1.315, 1.3113, 1.3072, 1.3039, 1.3019, 1.3008] },
+          "λ = σ̄": { t: [1.3475, 1.2831, 1.2548, 1.2298, 1.2006, 1.1815, 1.1644, 1.1545, 1.1482],
+            v: [1.3562, 1.3268, 1.3254, 1.3215, 1.3155, 1.3089, 1.3031, 1.2993, 1.2976] },
+          "λ = σ̄/2": { t: [1.3475, 1.2804, 1.2495, 1.2221, 1.1901, 1.1688, 1.1501, 1.1393, 1.1319],
+            v: [1.3562, 1.3294, 1.3282, 1.3237, 1.3172, 1.31, 1.3037, 1.2996, 1.2974] },
+          "λ → 0": { t: [1.3475, 1.2804, 1.2492, 1.2218, 1.1895, 1.1684, 1.1498, 1.1386, 1.1315],
+            v: [1.3562, 1.3295, 1.3282, 1.3237, 1.3173, 1.3099, 1.3037, 1.2996, 1.2975] },
+        },
+        SOAP: {
+          "λ = ∞": { t: [1.3475, 1.2735, 1.2372, 1.2083, 1.1748, 1.1521, 1.1321, 1.1205, 1.113],
+            v: [1.3564, 1.3284, 1.326, 1.321, 1.3155, 1.3085, 1.3026, 1.2985, 1.2967] },
+          "λ = σ̄": { t: [1.3475, 1.2747, 1.2386, 1.2099, 1.1773, 1.1558, 1.1371, 1.1261, 1.119],
+            v: [1.3564, 1.3268, 1.3248, 1.32, 1.3146, 1.3081, 1.3024, 1.2985, 1.2967] },
+          "λ = σ̄/2": { t: [1.3475, 1.2741, 1.2353, 1.2023, 1.1631, 1.1356, 1.1116, 1.0975, 1.0881],
+            v: [1.3564, 1.3339, 1.334, 1.3285, 1.3216, 1.3131, 1.3055, 1.3004, 1.2979] },
+          "λ → 0": { t: [1.3475, 1.2746, 1.2361, 1.2025, 1.1634, 1.1367, 1.1133, 1.0995, 1.0905],
+            v: [1.3564, 1.3346, 1.3348, 1.3292, 1.322, 1.314, 1.3061, 1.3013, 1.2987] },
+        },
+      } },
+    { key: "cifar_resnet", name: "CIFAR-10",
+      steps: [0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 2999],
+      muon: { t: [3.7365, 1.3958, 0.9916, 0.7954, 0.7409, 0.6017, 0.5996, 0.4623, 0.4186, 0.3587, 0.309, 0.258, 0.2405],
+              v: [3.7059, 1.416, 1.0137, 0.8254, 0.793, 0.6634, 0.6692, 0.5418, 0.5092, 0.4544, 0.4232, 0.3835, 0.3751] },
+      series: {
+        Adam: {
+          "λ = ∞": { t: [3.4446, 1.9896, 1.2609, 1.4278, 1.1326, 1.3905, 1.0139, 0.7271, 0.6974, 0.5288, 0.4521, 0.4179, 0.3891],
+            v: [3.4175, 1.9886, 1.2654, 1.4265, 1.1263, 1.4059, 1.0362, 0.7724, 0.7508, 0.5959, 0.5243, 0.5044, 0.4826] },
+          "λ = σ̄": { t: [3.7128, 1.829, 1.2415, 0.9281, 1.1424, 0.7854, 0.6585, 0.5567, 0.505, 0.4079, 0.3281, 0.2867, 0.265],
+            v: [3.6823, 1.821, 1.2512, 0.9561, 1.1798, 0.8266, 0.7251, 0.6281, 0.5925, 0.5039, 0.4363, 0.4136, 0.3962] },
+          "λ = σ̄/2": { t: [3.7253, 1.7039, 1.1473, 0.8614, 0.9209, 0.7104, 0.6197, 0.536, 0.4982, 0.3801, 0.3147, 0.2694, 0.2488],
+            v: [3.6947, 1.7161, 1.1776, 0.8796, 0.9565, 0.7497, 0.6883, 0.6127, 0.586, 0.475, 0.4217, 0.3973, 0.3814] },
+          "λ → 0": { t: [3.7129, 1.3495, 1.2437, 0.9234, 1.0739, 0.7361, 0.6871, 0.5202, 0.4588, 0.3929, 0.3181, 0.2709, 0.2489],
+            v: [3.6825, 1.387, 1.2578, 0.946, 1.104, 0.8013, 0.7505, 0.5958, 0.5544, 0.4919, 0.4421, 0.3949, 0.3858] },
+        },
+        Shampoo: {
+          "λ = ∞": { t: [3.7214, 1.5614, 1.2947, 1.2574, 1.0285, 1.0124, 0.7616, 0.6136, 0.6032, 0.4679, 0.3876, 0.331, 0.3168],
+            v: [3.6909, 1.5597, 1.3172, 1.2612, 1.0537, 1.0401, 0.809, 0.669, 0.6644, 0.5409, 0.4751, 0.4325, 0.4204] },
+          "λ = σ̄": { t: [3.7214, 1.9316, 1.1428, 1.2551, 0.8177, 0.7004, 0.641, 0.5493, 0.4889, 0.3704, 0.3231, 0.2698, 0.2497],
+            v: [3.6909, 1.9714, 1.1625, 1.2749, 0.8668, 0.7605, 0.7079, 0.619, 0.5724, 0.4752, 0.4383, 0.3905, 0.3811] },
+          "λ = σ̄/2": { t: [3.7009, 1.629, 1.6049, 0.9042, 0.926, 0.7525, 0.6234, 0.5389, 0.5142, 0.3974, 0.3354, 0.2749, 0.2572],
+            v: [3.6704, 1.6079, 1.6291, 0.9296, 0.9674, 0.7928, 0.677, 0.614, 0.597, 0.4886, 0.4411, 0.397, 0.3891] },
+          "λ → 0": { t: [3.7336, 1.5573, 1.0001, 0.8862, 0.7187, 0.6834, 0.6679, 0.557, 0.4527, 0.3834, 0.2929, 0.2565, 0.2422],
+            v: [3.7029, 1.578, 1.0263, 0.9049, 0.7821, 0.7267, 0.7215, 0.6138, 0.5394, 0.4803, 0.407, 0.3779, 0.3725] },
+        },
+        SOAP: {
+          "λ = ∞": { t: [3.7406, 1.2122, 0.8764, 0.7809, 0.645, 0.6282, 0.5366, 0.4735, 0.4233, 0.3319, 0.2912, 0.2502, 0.2384],
+            v: [3.71, 1.2292, 0.9042, 0.7932, 0.6888, 0.6746, 0.6054, 0.5421, 0.4987, 0.4337, 0.3966, 0.3713, 0.3625] },
+          "λ = σ̄": { t: [3.7427, 1.2708, 0.9729, 0.7998, 0.685, 0.5817, 0.5427, 0.4712, 0.4061, 0.3423, 0.2958, 0.249, 0.2347],
+            v: [3.712, 1.2774, 0.9922, 0.8095, 0.7271, 0.6399, 0.6068, 0.5398, 0.4859, 0.4424, 0.4052, 0.3715, 0.3664] },
+          "λ = σ̄/2": { t: [3.7403, 1.2808, 0.9864, 0.8014, 0.7059, 0.6422, 0.5577, 0.4709, 0.4147, 0.3489, 0.2924, 0.2521, 0.2398],
+            v: [3.7097, 1.2918, 1.0154, 0.826, 0.7483, 0.688, 0.63, 0.5424, 0.4969, 0.4459, 0.4016, 0.3748, 0.3643] },
+          "λ → 0": { t: [3.7447, 1.2817, 0.909, 0.8342, 0.6415, 0.5903, 0.5223, 0.4512, 0.4069, 0.3355, 0.297, 0.2527, 0.2346],
+            v: [3.714, 1.2837, 0.9155, 0.8544, 0.6914, 0.6436, 0.5971, 0.5327, 0.483, 0.4339, 0.4123, 0.3709, 0.3674] },
+        },
+      } },
+    { key: "cifar100_resnet", name: "CIFAR-100",
+      steps: [0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 2999],
+      muon: { t: [7.1453, 3.571, 2.974, 2.5653, 2.3867, 2.1324, 1.8927, 1.7993, 1.5648, 1.4443, 1.3077, 1.1967, 1.1452],
+              v: [7.1896, 3.605, 3.0204, 2.6484, 2.4652, 2.2505, 2.0275, 1.9531, 1.751, 1.6796, 1.5535, 1.4811, 1.4568] },
+      series: {
+        Adam: {
+          "λ = ∞": { t: [6.9449, 3.9183, 3.6056, 3.3116, 3.2471, 2.9175, 2.5694, 2.494, 2.0833, 2.022, 1.7466, 1.6629, 1.5888],
+            v: [6.9856, 3.9181, 3.6059, 3.3496, 3.3124, 2.9751, 2.6379, 2.5857, 2.2073, 2.1516, 1.9105, 1.836, 1.7962] },
+          "λ = σ̄": { t: [7.1474, 3.766, 3.184, 2.8587, 2.5458, 2.2916, 2.0688, 1.927, 1.6304, 1.5077, 1.3591, 1.2598, 1.208],
+            v: [7.1918, 3.7671, 3.2067, 2.9343, 2.6344, 2.3879, 2.1819, 2.0785, 1.8191, 1.7379, 1.6122, 1.5326, 1.5169] },
+          "λ = σ̄/2": { t: [7.1523, 3.6522, 3.1153, 2.6685, 2.3961, 2.2165, 1.9901, 1.8094, 1.6425, 1.5298, 1.34, 1.2418, 1.1833],
+            v: [7.1968, 3.6555, 3.1448, 2.7525, 2.4824, 2.2939, 2.0899, 1.9597, 1.8176, 1.7473, 1.577, 1.5161, 1.4847] },
+          "λ → 0": { t: [7.1473, 3.5261, 3.0362, 2.6883, 2.4192, 2.1217, 1.8994, 1.8078, 1.596, 1.4641, 1.3057, 1.2069, 1.1601],
+            v: [7.1917, 3.5511, 3.058, 2.7703, 2.5114, 2.2114, 2.0275, 1.9606, 1.7939, 1.7041, 1.5711, 1.4919, 1.4797] },
+        },
+        Shampoo: {
+          "λ = ∞": { t: [7.1315, 3.8294, 3.396, 3.0326, 2.8255, 2.5329, 2.261, 2.1019, 1.87, 1.6332, 1.4889, 1.3978, 1.3259],
+            v: [7.1754, 3.8315, 3.4007, 3.0921, 2.8744, 2.601, 2.3649, 2.2281, 2.023, 1.8267, 1.7328, 1.646, 1.6175] },
+          "λ = σ̄": { t: [7.1564, 3.6626, 3.1139, 2.8559, 2.4217, 2.1733, 1.9724, 1.8404, 1.646, 1.5089, 1.3579, 1.2452, 1.2121],
+            v: [7.2009, 3.6546, 3.1568, 2.9325, 2.4964, 2.2589, 2.0743, 1.9848, 1.816, 1.7155, 1.6004, 1.5099, 1.5055] },
+          "λ = σ̄/2": { t: [7.1457, 3.6701, 3.0728, 2.5445, 2.401, 2.21, 1.9459, 1.7572, 1.5971, 1.4689, 1.2928, 1.1897, 1.1461],
+            v: [7.19, 3.6794, 3.0875, 2.6368, 2.5048, 2.322, 2.0668, 1.9207, 1.7949, 1.697, 1.5631, 1.4737, 1.4574] },
+          "λ → 0": { t: [7.1272, 3.6302, 3.0087, 2.5829, 2.612, 2.2145, 1.9872, 1.8154, 1.5935, 1.453, 1.293, 1.1844, 1.1392],
+            v: [7.1711, 3.6488, 3.068, 2.6781, 2.6932, 2.3127, 2.0972, 1.9811, 1.7958, 1.6926, 1.5665, 1.4897, 1.4619] },
+        },
+        SOAP: {
+          "λ = ∞": { t: [7.1563, 3.5569, 2.8693, 2.4724, 2.3688, 2.0751, 1.8865, 1.7321, 1.5583, 1.397, 1.2639, 1.1751, 1.1241],
+            v: [7.2007, 3.5922, 2.8811, 2.539, 2.4542, 2.1732, 2.0092, 1.8816, 1.7298, 1.6142, 1.5156, 1.4579, 1.4296] },
+          "λ = σ̄": { t: [7.1593, 3.5148, 2.9115, 2.5328, 2.2579, 2.044, 1.8305, 1.6844, 1.5561, 1.4037, 1.2665, 1.1827, 1.1313],
+            v: [7.2039, 3.534, 2.9377, 2.6021, 2.3506, 2.147, 1.9562, 1.8581, 1.7428, 1.6266, 1.5142, 1.4576, 1.4373] },
+          "λ = σ̄/2": { t: [7.1593, 3.5602, 2.9111, 2.4582, 2.2476, 2.0728, 1.8387, 1.6859, 1.5546, 1.4118, 1.288, 1.1942, 1.1376],
+            v: [7.2039, 3.5874, 2.9451, 2.5295, 2.3364, 2.1854, 1.9756, 1.8605, 1.7335, 1.6282, 1.5367, 1.4729, 1.4488] },
+          "λ → 0": { t: [7.1458, 3.6037, 3.0433, 2.5656, 2.2115, 2.0492, 1.8767, 1.711, 1.5563, 1.4073, 1.2698, 1.1553, 1.1098],
+            v: [7.19, 3.634, 3.0921, 2.6377, 2.3258, 2.1631, 2.031, 1.8818, 1.7718, 1.6498, 1.5475, 1.4697, 1.4536] },
+        },
+      } },
+  ];
+
+  const SLOTS = ['λ = ∞', 'λ = σ̄', 'λ = σ̄/2', 'λ → 0', 'Muon'];     // the weight λ decreases from left to right, then the reference
+  const COLOR = ['--muted', '--lam1', '--lam2', '--step', '--muted'];        // tokens of the stylesheet, read when drawn: the clipped levels of λ go from grey to ink
+  const WIDTH = [2, 1.6, 1.6, 2.8, 2];                                      // the stroke of a line: λ → 0 the heaviest
+  const LOSS = { v: 'Validation loss', t: 'Training loss' };
+  const HAIR = '--hair', MUTED = '--muted', MUON = 4, DOTS = '0.1 4.5', DASH = '4 5';
+  const DASHES = [DASH, null, null, null, DOTS];                            // the unclipped λ = ∞ dashed, Muon dotted, both grey
+  const SPREAD = 3;                                                         // zoomed, a line this many times the spread of the others above them is left out of the range
+  const GUTTER = 50;                                                        // the name of the loss and the ticks of the first panel
+  const sel = { p: 'Adam', loss: 'v', zoom: true };
+
+  // ---- numbers
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const ease = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);                    // ease-out
+  const px = v => Math.round(v * 10) / 10;
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const fmt = (v, d) => {                                                   // fixed decimals, a true minus sign, never -0
+    const s = v.toFixed(d === undefined ? 4 : d);
+    return (+s === 0 ? s.replace('-', '') : s).replace('-', '−');
+  };
+
+  // the two outermost multiples in [lo, hi] of the coarsest round step that has two of them there
+  function twoTicks(lo, hi) {
+    for (let k = Math.ceil(Math.log10(hi - lo)); ; k--) for (const u of [5, 2, 1]) {
+      const step = u * Math.pow(10, k), a = Math.ceil(lo / step - 1e-9), b = Math.floor(hi / step + 1e-9), digits = Math.max(0, -k);
+      if (b > a) return [a, b].map(i => ({ v: +(i * step).toFixed(digits), text: fmt(i * step, digits) }));
+    }
+  }
+
+  // ---- a monotone cubic through points sorted by x (Steffen's tangents: no overshoot)
+  function tangents(P) {
+    const n = P.length, s = [], m = new Array(n);
+    for (let i = 0; i < n - 1; i++) s.push((P[i + 1][1] - P[i][1]) / (P[i + 1][0] - P[i][0]));
+    for (let i = 1; i < n - 1; i++) {
+      const h0 = P[i][0] - P[i - 1][0], h1 = P[i + 1][0] - P[i][0], p = (s[i - 1] * h1 + s[i] * h0) / (h0 + h1);
+      m[i] = (Math.sign(s[i - 1]) + Math.sign(s[i])) * Math.min(Math.abs(s[i - 1]), Math.abs(s[i]), 0.5 * Math.abs(p));
+    }
+    m[0] = n > 2 ? (3 * s[0] - m[1]) / 2 : s[0];
+    m[n - 1] = n > 2 ? (3 * s[n - 2] - m[n - 2]) / 2 : s[0];
+    return m;
+  }
+
+  function bezier(P, M) {                                                   // the same cubic as an SVG path
+    let d = 'M' + px(P[0][0]) + ' ' + px(P[0][1]);
+    for (let i = 0; i < P.length - 1; i++) {
+      const h = (P[i + 1][0] - P[i][0]) / 3;
+      d += 'C' + px(P[i][0] + h) + ' ' + px(P[i][1] + M[i] * h) + ' ' + px(P[i + 1][0] - h) + ' ' + px(P[i + 1][1] - M[i + 1] * h)
+         + ' ' + px(P[i + 1][0]) + ' ' + px(P[i + 1][1]);
+    }
+    return d;
+  }
+
+  function valueAt(steps, ys, x) {                                          // between two logged steps, on the chord
+    let i = 0;
+    while (i < steps.length - 2 && x > steps[i + 1]) i++;
+    return lerp(ys[i], ys[i + 1], clamp((x - steps[i]) / (steps[i + 1] - steps[i]), 0, 1));
+  }
+
+  // labels at ys (null: none), moved apart to a distance of gap and kept in [lo, hi]
+  function dodge(ys, lo, hi, gap) {
+    const order = ys.map((y, s) => s).filter(s => ys[s] !== null).sort((a, b) => ys[a] - ys[b] || a - b), p = order.map(s => ys[s]), n = p.length;
+    for (let it = 0; it < 80; it++) for (let i = 0; i < n - 1; i++) {
+      const d = gap - (p[i + 1] - p[i]);
+      if (d > 0) { p[i] -= d / 2; p[i + 1] += d / 2; }
+    }
+    if (n) p[0] = Math.max(p[0], lo);
+    for (let i = 1; i < n; i++) p[i] = Math.max(p[i], p[i - 1] + gap);
+    if (n) p[n - 1] = Math.min(p[n - 1], hi);
+    for (let i = n - 2; i >= 0; i--) p[i] = Math.min(p[i], p[i + 1] - gap);
+    const out = ys.map(() => null);
+    order.forEach((s, i) => { out[s] = p[i]; });
+    return out;
+  }
+
+  // ---- what the controls select
+  const curveOf = (task, s, p = sel.p, loss = sel.loss) => {
+    const o = s === MUON ? task.muon : (task.series[p] || {})[SLOTS[s]];
+    return o ? o[loss] : null;
+  };
+
+  function labelled(p, loss) {                                              // the first panel in which every level occurs
+    let best = 0, most = -1;
+    DATA.forEach((task, k) => {
+      const n = SLOTS.filter((l, s) => curveOf(task, s, p, loss)).length;
+      if (n > most) { most = n; best = k; }
+    });
+    return best;
+  }
+
+  function spans(task, zoom, p, loss) {                                     // per line the values it shows: zoomed, over the last 40 % of training
+    const n = task.steps.length, from = 0.6 * task.steps[n - 1];
+    return SLOTS.map((l, s) => {
+      const y = curveOf(task, s, p, loss);
+      return y && (zoom ? y.filter((v, i) => task.steps[i] >= from).concat(valueAt(task.steps, y, from)) : y);
+    });
+  }
+
+  function outliers(seen) {                                                 // the lines that lie above all others by more than SPREAD times their spread
+    const lines = seen.map((v, s) => v && { s, lo: Math.min(...v), hi: Math.max(...v) }).filter(Boolean).sort((a, b) => b.lo - a.lo), off = [];
+    while (lines.length > 2) {
+      const rest = lines.slice(1), lo = Math.min(...rest.map(q => q.lo)), hi = Math.max(...rest.map(q => q.hi));
+      if (!(lines[0].lo - hi > SPREAD * (hi - lo))) break;
+      off.push(lines.shift().s);
+    }
+    return off;
+  }
+
+  // ---- the page
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const svg = $('plot'), root = $('root'), tip = $('tip'), status = $('status');
+  const PRECONDS = [...document.querySelectorAll('input[name=precond]')].map(n => n.value);
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const intro = { on: false, t0: null, t: still.matches ? 600 : 0 };        // the draw-in: 600 ms from the moment the figure is seen
+  const tw = { on: false, t0: null };                                       // the morph after a control changes: 350 ms
+  const T = { on: false, x: 0, y: 0, tx: 0, ty: 0 };                        // the tooltip follows its point
+  const ylab = { nodes: [], cur: 0, text: '', a: 1, f: 1 };                 // the name of the loss, cross-faded when it changes
+  let L = null, P = [], hot = null, raf = 0, last = 0, size = '', pal = {};
+
+  // colours: an attribute given as a token ('--hair') takes the token's value now and keeps its name, so that recolor() can set it again
+  function readPal() {
+    const cs = getComputedStyle(document.documentElement);
+    pal = {};
+    for (const t of COLOR.concat(HAIR, MUTED, '--bg')) pal[t] = cs.getPropertyValue(t).trim();
+  }
+  function paint(n, k, v) {
+    n.setAttribute('data-' + k, v);
+    n.setAttribute(k, pal[v]);
+  }
+  function recolor() {
+    readPal();
+    for (const k of ['stroke', 'fill']) document.querySelectorAll(`[data-${k}]`).forEach(n => n.setAttribute(k, pal[n.getAttribute('data-' + k)]));
+  }
+
+  function el(parent, name, attrs, text) {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) {
+      if (typeof attrs[k] === 'string' && attrs[k].startsWith('--')) paint(n, k, attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    }
+    if (text !== undefined) n.textContent = text;
+    return parent.appendChild(n);
+  }
+
+  // the name of a line; a level of λ is set as mathematics, with λ and σ̄ in italic
+  // note: the final value of a line that runs off the top of its panel, after the name
+  function label(n, s, svgText, note) {
+    n.textContent = '';
+    const after = note ? ' (' + note + ')' : '';
+    if (s === MUON) { n.textContent = SLOTS[s] + after; return n; }
+    n.classList.add('math');
+    for (const part of SLOTS[s].match(/λ|σ̄|[^λσ]+/g).concat(after ? [after] : [])) {
+      const t = n.appendChild(svgText ? document.createElementNS(NS, 'tspan') : document.createElement('span'));
+      if (/^[λσ]/.test(part)) t.setAttribute('class', 'it');
+      t.textContent = part === 'σ̄' ? 'σ' : part;
+      if (part === 'σ̄') t.classList.add('bar');          // the bar as an overline: a combining macron sits off-centre in sans fonts
+    }
+    return n;
+  }
+
+  const Yof = (c, v) => L.C - L.pad - (v - c.lo) / (c.hi - c.lo) * (L.C - 2 * L.pad);
+  const Xof = (d, i) => d.task.steps[i] / d.max * L.W;
+  const copy = c => ({ x0: c.x0, lo: c.lo, hi: c.hi, la: c.la, a: c.a.slice(), ly: c.ly.slice(), ys: c.ys.slice() });
+
+  // ---- where the controls send the figure: per panel its place, its range of the loss, its lines and its labels
+  function goal() {
+    const m = labelled();
+    return DATA.map((task, k) => {
+      const ys = SLOTS.map((l, s) => curveOf(task, s)), n = task.steps.length, seen = spans(task, sel.zoom), off = sel.zoom ? outliers(seen) : [];
+      let lo = Infinity, hi = -Infinity;
+      seen.forEach((v, s) => {                                              // zoomed: what the lines span over the last 40 % of training, but for a line far above
+        if (!v || off.includes(s)) return;
+        lo = Math.min(lo, ...v);
+        hi = Math.max(hi, ...v);
+      });
+      if (!(hi - lo > 1e-6)) hi = lo + 1e-4;
+      const col = k % L.cols, range = { lo, hi };
+      return { x0: GUTTER + col * (L.W + L.gap) + (col > m % L.cols ? L.lw : 0), lo, hi, ys, ticks: twoTicks(lo, hi), lab: k === m,
+               note: ys.map((y, s) => off.includes(s) ? fmt(y[n - 1], 2) : ''),
+               ly: dodge(ys.map(y => y ? clamp(Yof(range, y[n - 1]), 0, L.C) : null), 7, L.C + 3, 14) };
+    });
+  }
+
+  function tickNode(d, text) {
+    const g = el(d.grid, 'g', { opacity: 0 });
+    el(g, 'line', { x1: 0, y1: 0, x2: px(L.W), y2: 0, stroke: HAIR });
+    el(g, 'text', { class: 'tick', x: -6, y: 4, 'text-anchor': 'end' }, text);
+    return g;
+  }
+
+  function retarget(animate) {
+    const G = goal();
+    P.forEach((d, k) => {
+      const g = G[k], c = d.cur;
+      d.note = g.note;
+      const to = { x0: g.x0, lo: g.lo, hi: g.hi, la: g.lab ? 1 : 0, a: g.ys.map(y => y ? 1 : 0),
+                   ys: g.ys.map((y, s) => y || (c ? c.ys[s] : null)), ly: g.ly.map((y, s) => y === null ? (c ? c.ly[s] : 0) : y) };
+      const from = c ? copy(c) : copy(to);
+      for (let s = 0; s < SLOTS.length; s++) {                              // what appears is drawn where it will be, and fades in
+        if (from.a[s] === 0) from.ys[s] = to.ys[s];
+        if (from.a[s] === 0 || from.la === 0) from.ly[s] = to.ly[s];
+      }
+      d.from = from; d.to = to;
+      if (!c) d.cur = copy(to);
+      for (const t of d.ticks) { t.f = t.a; t.g = 0; }
+      for (const q of g.ticks) {
+        let t = d.ticks.find(t => t.text === q.text);
+        if (!t) d.ticks.push(t = { v: q.v, text: q.text, a: 0, f: 0, node: tickNode(d, q.text) });
+        t.g = 1;
+      }
+    });
+    if (ylab.text !== LOSS[sel.loss]) {
+      if (ylab.text) ylab.cur = 1 - ylab.cur;
+      ylab.nodes[ylab.cur].textContent = ylab.text = LOSS[sel.loss];
+      ylab.f = 0;
+    } else ylab.f = ylab.a;
+    if (animate && !still.matches) { tw.on = true; tw.t0 = null; kick(); }
+    else { tw.on = false; mix(1); apply(true); }
+  }
+
+  // the state between d.from and d.to.  The range of the loss is scaled at a constant rate, so that a zoom is even
+  function mix(e) {
+    const done = e >= 1;
+    for (const d of P) {
+      const f = d.from, g = d.to;
+      if (done) d.cur = copy(g);
+      else {
+        const c = d.cur, fs = f.hi - f.lo, gs = g.hi - g.lo, span = Math.exp(lerp(Math.log(fs), Math.log(gs), e));
+        c.lo = lerp(f.lo, g.lo, Math.abs(fs - gs) > 1e-9 ? (fs - span) / (fs - gs) : e);
+        c.hi = c.lo + span;
+        c.x0 = lerp(f.x0, g.x0, e);
+        c.la = lerp(f.la, g.la, e);
+        for (let s = 0; s < SLOTS.length; s++) {
+          c.a[s] = lerp(f.a[s], g.a[s], e);
+          c.ly[s] = lerp(f.ly[s], g.ly[s], e);
+          c.ys[s] = !g.ys[s] || !f.ys[s] || f.ys[s] === g.ys[s] ? g.ys[s] : g.ys[s].map((v, i) => lerp(f.ys[s][i], v, e));
+        }
+      }
+      for (const t of d.ticks) t.a = done ? t.g : lerp(t.f, t.g, e);
+      if (done) d.ticks = d.ticks.filter(t => t.g || (t.node.remove(), false));
+    }
+    ylab.a = done ? 1 : lerp(ylab.f, 1, e);
+    if (done) ylab.nodes[1 - ylab.cur].textContent = '';
+  }
+
+  // ---- drawing.  shape() places everything of a panel, tone() sets what hover and the draw-in change
+  function shape(d) {
+    const c = d.cur, n = d.task.steps.length;
+    d.g.setAttribute('transform', `translate(${px(c.x0)} ${d.top})`);
+    for (const t of d.ticks) {
+      const y = Yof(c, t.v);
+      t.node.setAttribute('transform', `translate(0 ${px(y)})`);
+      t.node.setAttribute('opacity', y > -0.5 && y < L.C + 0.5 ? r3(t.a) : 0);
+    }
+    for (let s = 0; s < SLOTS.length; s++) {
+      const line = c.ys[s] && c.a[s] > 0, named = line && c.la > 0;
+      if (line && !d.path[s]) {
+        d.path[s] = el(d.lines, 'path', { fill: 'none', stroke: COLOR[s], 'stroke-width': WIDTH[s], 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        if (DASHES[s]) d.path[s].setAttribute('stroke-dasharray', DASHES[s]);
+      }
+      if (!line && d.path[s]) { d.path[s].remove(); d.path[s] = null; }
+      if (named && !d.name[s]) {
+        d.lead[s] = el(d.names, 'path', { fill: 'none', stroke: COLOR[s], 'stroke-width': 1, 'stroke-linecap': 'round' });
+        d.name[s] = el(d.names, 'text', { class: 'name', x: px(L.W + 12) });
+      }
+      if (named && d.name[s].dataset.note !== d.note[s]) label(d.name[s], s, true, d.name[s].dataset.note = d.note[s]);
+      if (!named && d.name[s]) { d.lead[s].remove(); d.name[s].remove(); d.lead[s] = d.name[s] = null; }
+      if (!line) continue;
+      const pts = c.ys[s].map((v, i) => [Xof(d, i), Yof(c, v)]);
+      d.path[s].setAttribute('d', bezier(pts, tangents(pts)));
+      if (named) {
+        d.lead[s].setAttribute('d', `M${px(L.W + 3)} ${px(clamp(pts[n - 1][1], 0, L.C))}L${px(L.W + 9)} ${px(c.ly[s])}`);
+        d.name[s].setAttribute('y', px(c.ly[s] + 4));
+      }
+    }
+  }
+
+  function tone(d) {
+    const c = d.cur, p = intro.t >= 600 ? 1 : ease((intro.t - 50 * d.k) / 450), named = clamp((p - 0.8) / 0.2, 0, 1);   // the panels draw in one after the other
+    d.sweep.setAttribute('width', px((L.W + 4) * p));
+    for (let s = 0; s < SLOTS.length; s++) {
+      const h = d.tone[s];
+      if (d.path[s]) { d.path[s].setAttribute('opacity', r3(c.a[s] * h.d)); d.path[s].setAttribute('stroke-width', px(WIDTH[s] + h.e)); }
+      if (d.name[s]) { d.name[s].setAttribute('opacity', r3(c.a[s] * c.la * h.d * named)); d.lead[s].setAttribute('opacity', r3(c.a[s] * c.la * h.d * named)); }
+    }
+  }
+
+  function point() {                                                        // the hairline and the marker of the point under the pointer
+    for (const d of P) {
+      const on = hot && hot.k === d.k && d.cur.ys[hot.s];
+      d.hair.setAttribute('opacity', on ? 1 : 0);
+      d.mark.setAttribute('display', 'none');
+      if (!on) continue;
+      const x = Xof(d, hot.i), y = Yof(d.cur, d.cur.ys[hot.s][hot.i]);
+      d.hair.setAttribute('x1', px(x));
+      d.hair.setAttribute('x2', px(x));
+      if (y < -0.5 || y > L.C + 0.5) continue;                              // the line is outside the panel there
+      d.mark.setAttribute('display', 'inline');
+      d.mark.setAttribute('transform', `translate(${px(x)} ${px(y)})`);
+      paint(d.dot, 'fill', COLOR[hot.s]);
+    }
+  }
+
+  function apply(moved) {
+    if (moved) P.forEach(shape);
+    P.forEach(tone);
+    if (moved) point();
+    ylab.nodes[ylab.cur].setAttribute('opacity', r3(ylab.a));
+    ylab.nodes[1 - ylab.cur].setAttribute('opacity', r3(1 - ylab.a));
+    tip.style.transform = `translate(${px(T.x)}px, ${px(T.y)}px)`;
+  }
+
+  function measure() {                                                      // the column of the names of the lines and the titles, in the current font
+    const probe = el(root, 'text', {});
+    const width = (text, cls, guess, s, note) => {                          // a frame that is not rendered measures nothing
+      let w = 0;
+      probe.setAttribute('class', cls);
+      if (s === undefined) probe.textContent = text; else label(probe, s, true, note);
+      try { w = probe.getComputedTextLength(); } catch (e) { w = 0; }
+      return w > 0 ? w : guess * (text.length + (note ? note.length + 3 : 0));
+    };
+    const names = SLOTS.map((l, s) => width(l, 'name', 6.2, s));
+    for (const p of PRECONDS) for (const loss in LOSS) {                    // the names that carry the final value of a line off the top, zoomed
+      const task = DATA[labelled(p, loss)], n = task.steps.length;
+      for (const s of outliers(spans(task, true, p, loss))) names.push(width(SLOTS[s], 'name', 6.2, s, fmt(curveOf(task, s, p, loss)[n - 1], 2)));
+    }
+    const lw = Math.ceil(12 + Math.max(...names) + 2);
+    const titles = DATA.map(task => width(task.name.toUpperCase(), 'title', 8.4));
+    probe.remove();
+    return { lw, titles, key: lw + '|' + titles.map(Math.round).join() };
+  }
+
+  function build() {
+    const cw = Math.max(240, svg.parentNode.clientWidth), wide = document.documentElement.clientWidth >= 620;   // a hidden frame has no width
+    readPal();
+    root.textContent = '';
+    hot = null;
+    hide();
+    const { lw, titles, key } = measure();
+    const cols = wide ? 4 : 1, gap = wide ? (cw >= 960 ? 52 : 40) : 36, rows = DATA.length / cols;   // narrow: the panels one below the other
+    const C = wide ? 264 : Math.round(clamp(0.56 * cw, 170, 200));         // the height of a panel; narrow, it grows with the width
+    const W = (cw - GUTTER - (cols - 1) * gap - lw) / cols, pitch = C + (wide ? 46 : 60);   // narrow: room between the ticks of a panel and the title below
+    L = { cw, cols, gap, C, lw, W, pad: wide ? 8 : 6, pitch, H: 22 + (rows - 1) * pitch + C + 40, key };
+    svg.setAttribute('viewBox', `0 0 ${cw} ${L.H}`);
+    svg.setAttribute('height', L.H);
+
+    const defs = el(root, 'defs', {}), back = el(root, 'g'), bottom = L.H - 40;
+    ylab.nodes = [0, 1].map(() => el(back, 'text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(11 ${px((22 + bottom) / 2)}) rotate(-90)` }));
+    ylab.text = '';
+    ylab.cur = 0;
+    el(back, 'text', { x: px((GUTTER + cw) / 2), y: L.H - 7, 'text-anchor': 'middle' }, 'step');
+
+    P = DATA.map((task, k) => {
+      const col = k % cols, top = 22 + Math.floor(k / cols) * L.pitch, n = task.steps.length, max = task.steps[n - 1];
+      const g = el(root, 'g'), far = GUTTER + col * (W + gap) + (col ? lw : 0);                                // the panel is never farther right than this
+      const d = { k, task, top, max, g, ticks: [], cur: null, path: [], name: [], lead: [], note: [], tone: SLOTS.map(() => ({ d: 1, dt: 1, e: 0, et: 0 })) };
+      el(g, 'text', { class: 'title', x: px(Math.min(0, cw - far - titles[k])), y: -8 }, task.name.toUpperCase());
+      d.grid = el(g, 'g');
+      el(g, 'line', { x1: 0, y1: C, x2: px(W), y2: C, stroke: HAIR });
+      for (const q of twoTicks(0, max)) {
+        const x = px(q.v / max * W);
+        el(g, 'line', { x1: x, y1: C, x2: x, y2: C + 4, stroke: HAIR });
+        el(g, 'text', { class: 'tick', x, y: C + 15, 'text-anchor': 'middle' }, q.text);
+      }
+      d.hair = el(g, 'line', { class: 'hair', y1: 0, y2: C, stroke: MUTED, opacity: 0 });
+      d.sweep = el(el(defs, 'clipPath', { id: 'sweep' + k }), 'rect', { x: -2, y: 0, width: 0, height: C });   // the lines end at the edges of the panel
+      d.lines = el(g, 'g', { 'clip-path': `url(#sweep${k})` });
+      d.names = el(g, 'g');
+      d.mark = el(g, 'g', { display: 'none' });
+      el(d.mark, 'circle', { r: 5.2, fill: '--bg', filter: 'url(#soft)' });
+      d.dot = el(d.mark, 'circle', { r: 3.6 });
+      el(d.mark, 'circle', { class: 'ring', r: 8.5 });
+      return d;
+    });
+    retarget(false);
+  }
+
+  // ---- motion: the draw-in and the morph run on a clock, everything else follows its target with a time constant of 90 ms
+  function frame(now) {
+    const k = 1 - Math.exp(-(last ? Math.min(100, now - last) : 16) / 90);
+    let busy = false, moved = false;
+    if (intro.on && intro.t < 600) {
+      if (intro.t0 === null) intro.t0 = now;                                // the clock starts with the first frame
+      intro.t = Math.min(600, now - intro.t0);
+      busy = intro.t < 600;
+    }
+    if (tw.on) {
+      if (tw.t0 === null) tw.t0 = now;
+      const u = Math.min(1, (now - tw.t0) / 350);
+      mix(u >= 1 ? 1 : ease(u));
+      tw.on = u < 1;
+      if (!tw.on && hot) show();                                            // a tooltip opened during the morph moves to where its point came to rest
+      busy = busy || tw.on;
+      moved = true;
+    }
+    for (const d of P) for (const h of d.tone) for (const c of ['d', 'e']) if (h[c] !== h[c + 't']) {
+      h[c] = Math.abs(h[c + 't'] - h[c]) < 0.005 ? h[c + 't'] : h[c] + (h[c + 't'] - h[c]) * k;
+      busy = true;
+    }
+    for (const c of ['x', 'y']) if (T[c] !== T['t' + c]) { T[c] = Math.abs(T['t' + c] - T[c]) < 0.3 ? T['t' + c] : T[c] + (T['t' + c] - T[c]) * k; busy = true; }
+    apply(moved);
+    last = busy ? now : 0;
+    raf = busy ? requestAnimationFrame(frame) : 0;                          // the loop stops at rest
+  }
+
+  function finish() {                                                       // the lines must not stay hidden when no frame comes (a throttled frame, printing)
+    if (intro.t < 600) { intro.on = true; intro.t = 600; apply(false); }
+  }
+
+  function kick() {
+    if (still.matches) {                                                    // reduced motion: everything at once
+      if (intro.on) intro.t = 600;
+      if (tw.on) { tw.on = false; mix(1); }
+      for (const d of P) for (const h of d.tone) { h.d = h.dt; h.e = h.et; }
+      T.x = T.tx; T.y = T.ty;
+      apply(true);
+    } else if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  // ---- hover and focus: a hairline at the step, the line and its level in every panel emphasised, the others faded, and a tooltip
+  function show() {
+    const d = P[hot.k], v = d.to.ys[hot.s][hot.i];                          // the value of the data, also while the lines morph
+    const x = d.cur.x0 + Xof(d, hot.i), y = d.top + clamp(Yof(d.cur, d.cur.ys[hot.s][hot.i]), 0, L.C);
+    const line = (cls, text) => { const n = document.createElement('div'); n.className = cls; n.textContent = text; return tip.appendChild(n); };
+    tip.textContent = '';
+    const head = line('head', ''), swatch = el(head, 'svg', { viewBox: '0 0 14 8', 'aria-hidden': 'true' }), name = document.createElement('b');
+    el(swatch, 'line', Object.assign({ x1: 1, y1: 4, x2: 13, y2: 4, stroke: COLOR[hot.s], 'stroke-width': WIDTH[hot.s], 'stroke-linecap': 'round' }, DASHES[hot.s] ? { 'stroke-dasharray': DASHES[hot.s] === DOTS ? DOTS : '2 4' } : {}));
+    head.appendChild(label(name, hot.s, false));
+    line('value', fmt(v));
+    line('note', LOSS[sel.loss] + ', step ' + d.task.steps[hot.i]);
+    const w = tip.offsetWidth, above = y - 10 - tip.offsetHeight - 6;
+    T.tx = Math.max(0, clamp(x - w / 2, 0, L.cw - w));   // a tooltip wider than the figure starts at its left edge
+    T.ty = above < 0 ? y + 16 : above;
+    if (!T.on) { T.x = T.tx; T.y = T.ty; }                                  // it appears in place and glides from point to point
+    T.on = true;
+    tip.classList.add('on');
+    return d.task.name + ', ' + SLOTS[hot.s] + ', step ' + d.task.steps[hot.i] + ', ' + LOSS[sel.loss] + ' ' + fmt(v);
+  }
+
+  function hide() {
+    T.on = false;
+    tip.classList.remove('on');
+  }
+
+  function setHot(h, spoken) {
+    const level = hot ? hot.s : -1;
+    if (h && !P[h.k].cur.ys[h.s]) h = null;
+    if (!h && !hot) return;
+    hot = h;
+    if ((h ? h.s : -1) !== level) for (const d of P) {
+      d.tone.forEach((t, s) => { t.dt = !h || s === h.s ? 1 : 0.35; t.et = h && s === h.s ? 1 : 0; });
+      for (let s = 0; s < SLOTS.length; s++) if (d.path[s] && !(h && s === h.s)) d.lines.appendChild(d.path[s]);   // the emphasised line lies on top
+      if (h && d.path[h.s]) d.lines.appendChild(d.path[h.s]);
+    }
+    point();
+    const text = h ? show() : (hide(), '');
+    if (spoken || !h) status.textContent = text;
+    kick();
+  }
+
+  function pick(e) {                                                        // the logged step nearest to the pointer, and there the nearest line
+    const box = svg.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    for (const d of P) {
+      const c = d.cur, mx = x - c.x0, my = y - d.top, n = d.task.steps.length, near = { s: -1, i: n - 1, dist: Infinity };
+      if (my < -6 || my > L.C + 16 || mx < -6 || mx > L.W + (d.to.la ? L.lw : 6)) continue;
+      if (mx <= L.W + 6 && my <= L.C + 6) {
+        for (let i = 0, best = Infinity; i < n; i++) { const q = Math.abs(Xof(d, i) - mx); if (q < best) { best = q; near.i = i; } }
+        for (let s = 0; s < SLOTS.length; s++) if (d.to.a[s] && c.ys[s]) { const q = Math.abs(Yof(c, c.ys[s][near.i]) - my); if (q < near.dist) { near.dist = q; near.s = s; } }
+      } else if (mx > L.W + 6) {                                            // on the name of a line: its end
+        for (let s = 0; s < SLOTS.length; s++) if (d.name[s] && d.to.a[s]) { const q = Math.abs(c.ly[s] - my); if (q < 8 && q < near.dist) { near.dist = q; near.s = s; } }
+      }
+      return near.s < 0 ? null : { k: d.k, s: near.s, i: near.i };
+    }
+    return null;
+  }
+
+  const same = (a, b) => a === b || (a && b && a.k === b.k && a.s === b.s && a.i === b.i);
+  const move = h => { if (!same(h, hot)) setHot(h); };
+  svg.addEventListener('pointermove', e => move(pick(e)));
+  svg.addEventListener('pointerdown', e => move(pick(e)));
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') setHot(null); });   // a tap keeps its tooltip
+  document.addEventListener('pointerdown', e => { if (!svg.contains(e.target)) setHot(null); });
+
+  // the keyboard: one tab stop, the arrow keys along a line and from line to line, Page Up and Page Down from task to task
+  const has = (k, s) => !!(P[k].to.a[s] && P[k].cur.ys[s]);
+  const lineIn = (k, s) => has(k, s) ? s : has(k, 3) ? 3 : MUON;
+  const home = () => { const k = labelled(); return { k, s: lineIn(k, 3), i: DATA[k].steps.length - 1 }; };
+  svg.addEventListener('focus', () => { if (!hot && svg.matches(':focus-visible')) setHot(home(), true); });
+  svg.addEventListener('blur', () => setHot(null));
+  svg.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { setHot(null); return; }
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) return;
+    e.preventDefault();
+    if (!hot) { setHot(home(), true); return; }
+    let k = hot.k, s = hot.s, i = hot.i;
+    const end = q => DATA[q].steps.length - 1;
+    if (e.key === 'ArrowRight') { if (i < end(k)) i++; else if (k < DATA.length - 1) { k++; i = 0; } }
+    if (e.key === 'ArrowLeft') { if (i > 0) i--; else if (k > 0) { k--; i = end(k); } }
+    if (e.key === 'Home') i = 0;
+    if (e.key === 'End') i = end(k);
+    if (e.key === 'PageDown' && k < DATA.length - 1) { k++; i = end(k); }
+    if (e.key === 'PageUp' && k > 0) { k--; i = end(k); }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {                     // to the line above or below at this step
+      const c = P[k].cur, order = SLOTS.map((l, q) => q).filter(q => has(k, q)).sort((a, b) => Yof(c, c.ys[a][i]) - Yof(c, c.ys[b][i]) || a - b);
+      s = order[clamp(order.indexOf(s) + (e.key === 'ArrowDown' ? 1 : -1), 0, order.length - 1)];
+    }
+    setHot({ k, s: lineIn(k, s), i }, true);
+  });
+
+  // ---- the controls
+  function change() {
+    sel.p = document.querySelector('input[name=precond]:checked').value;
+    sel.loss = document.querySelector('input[name=loss]:checked').value;
+    sel.zoom = $('zoom').checked;
+    setHot(null);
+    retarget(true);
+  }
+  document.querySelectorAll('.controls input').forEach(n => n.addEventListener('change', change));
+
+  // the figure is drawn at its pixel width, so it is laid out again when the width changes
+  function fit() {
+    const key = svg.parentNode.clientWidth + '|' + document.documentElement.clientWidth;
+    if (key !== size) { size = key; build(); }
+  }
+  new ResizeObserver(fit).observe(svg.parentNode);
+  window.addEventListener('resize', fit);
+  window.addEventListener('beforeprint', finish);
+  document.addEventListener('figtheme', recolor);                           // a new theme recolours in place: no rebuild, no draw-in
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => {   // the names are measured again in the page's font, and laid out again only if they changed
+    if (L && measure().key !== L.key) { size = ''; fit(); }
+  });
+  fit();
+  new IntersectionObserver((entries, o) => {                                // the figure draws in when it is first seen
+    if (entries.some(e => e.isIntersecting)) { o.disconnect(); intro.on = true; kick(); setTimeout(finish, 1500); }
+  }, { threshold: 0.2 }).observe(svg);
+
+  // embedded on the same origin, the frame takes the height of the figure, which depends on its width
+  let box = null;
+  try { box = window.frameElement; } catch (e) { box = null; }
+  if (box) {
+    const wrap = document.querySelector('.wrap');
+    const fitFrame = () => {                                                // the bottom of the figure and the padding of the page below it
+      const h = Math.ceil(wrap.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(document.body).paddingBottom));
+      const d = h - window.innerHeight;                                     // the frame's own viewport, whatever its border and box-sizing
+      try { if (Math.abs(d) > 1) box.style.height = (parseFloat(box.ownerDocument.defaultView.getComputedStyle(box).height) + d) + 'px'; } catch (e) { /* the frame is left as it is */ }
+    };
+    document.documentElement.classList.add('sized');
+    new ResizeObserver(fitFrame).observe(wrap);
+    window.addEventListener('resize', fitFrame);
+    window.addEventListener('load', fitFrame);
+    if (document.fonts) document.fonts.ready.then(fitFrame);
+    fitFrame();
+  }
+})();
+</script>
+</body>
+</html>

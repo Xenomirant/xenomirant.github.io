@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steepest descent and Signum</title>
+<!-- Interactive figure.  Self-contained: no external scripts or data; it takes the theme, background and font (Roboto) of the embedding page where it can read it.
+     Iframe height: set by the figure itself on a same-origin page.  The iframe's height attribute, 507, is only the fallback before the script runs. -->
+<script>try { if (window.parent !== window && window.parent.document.documentElement) document.documentElement.classList.add('embedded'); } catch (e) {}  /* embedded on the same origin: the page's own background shows through, also while the site fades it */</script>
+<style>
+  /* every colour is a token: light on :root, dark on :root[data-theme="dark"], the background copied from the embedding page where it can be read */
+  :root { color-scheme: light; --bg: #ffffff; --ink: #1c1b22; --muted: #85828f; --hair: #d9d6e0; --paper: #e6e6e6; --drag: #e0620d;
+          --shadow: #1c1b22; --shadow-op: 0.24;
+          --sans: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          --math: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #07090c; --ink: #d9d4c7; --muted: #8a8780; --hair: #2a2d32; --paper: #161c24; --drag: #f6bd16;
+          --shadow: #000000; --shadow-op: 0.3; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  html.embedded, html.embedded body { background: transparent; }
+  body { padding: 8px 12px; color: var(--ink); font: 13px/1.4 var(--sans); -webkit-text-size-adjust: 100%; overflow: hidden; }
+  .wrap { max-width: 682px; margin: 0 auto; }                              /* a wide column: the figure keeps this width, centred, so that the steps fill the plot */
+  .panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  @media (min-width: 620px) { .panels { grid-template-columns: minmax(0, 1fr) 104px; gap: 14px; } }
+  /* the dual norm and "Play": a column beside the plot, as tall as its frame, or a row under it in the narrow layout */
+  .side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 30px; }
+  .stat { flex: 1; min-width: 0; border: 1px solid var(--hair); border-radius: 8px; padding: 6px 9px 7px; }
+  .stat .lab { display: block; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+  .stat .lab i { font-family: var(--math); }
+  .stat .lab sub, .stat .lab sup { font-size: 9px; line-height: 0; }
+  .stat .val { display: block; font-size: 21px; line-height: 26px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  @media (min-width: 620px) {
+    .side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin-top: 6px; padding-left: 0; height: var(--side, 397px); }
+    .stat { flex: none; }
+  }
+
+  .fig { position: relative; width: 100%; }
+  #field { position: absolute; display: block; pointer-events: none; opacity: 0; }
+  #plot { position: relative; display: block; max-width: 100%; overflow: visible; user-select: none; -webkit-user-select: none; }
+  #plot text { font: 14px var(--sans); fill: var(--ink); font-variant-numeric: tabular-nums; }
+  #plot text.tick { font-size: 13px; fill: var(--muted); }
+  #plot text.math { font-family: var(--math); }
+  #plot text.it, #plot tspan.it { font-family: var(--math); font-style: italic; }
+  #soft feDropShadow { flood-color: var(--shadow); flood-opacity: var(--shadow-op); }
+  #handle { outline: none; cursor: grab; touch-action: none; }
+  #handle .focus { opacity: 0; }
+  #handle:focus-visible .focus { opacity: 1; }
+  .dragging, .dragging #handle { cursor: grabbing; }
+
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 76px; height: 28px; padding: 0 14px 1px 12px;
+           font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--hair); border-radius: 14px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button svg { flex: none; fill: var(--ink); }
+  .key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0 0; padding: 0 0 0 30px; list-style: none; font-size: 13px; }
+  .key li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .key svg { flex: none; overflow: visible; }
+</style>
+
+<script>
+// on the site every figure is drawn at once: the draw-in on first sight left the panels empty for a moment
+window.IntersectionObserver = class { constructor(cb) { this.cb = cb; } observe(el) { Promise.resolve().then(() => this.cb([{ isIntersecting: true, intersectionRatio: 1, target: el }], this)); } unobserve() {} disconnect() {} };
+// the site's own fonts: its @font-face rules are copied from the page around the figure
+try {
+  let css = '';
+  for (const sheet of parent.document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule' && /IBM Plex Mono|Source Serif 4/.test(r.style.fontFamily))
+      css += r.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, sheet.href || parent.document.baseURI).href + '")');
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+} catch (e) {}
+</script>
+<style>
+:root, :root[data-theme="dark"] { --sans: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; --math: 'Source Serif 4 Variable', Georgia, serif; }
+body { padding-left: 0 !important; padding-right: 0 !important; font-family: var(--sans) !important; font-size: 11.5px !important; letter-spacing: 0.01em; }
+body > .wrap, body > .fig { margin-left: 0 !important; margin-right: auto !important; }
+svg text { font-family: var(--sans) !important; font-size: 11px !important; }
+svg text.math, svg text .i, svg tspan[font-style="italic"], i { font-family: var(--math) !important; }
+svg text.math { font-size: 13px !important; }
+button, .seg, .seg span, .stat { border-radius: 2px !important; }
+button, .seg span, .seg label { font-size: 11px !important; letter-spacing: 0.02em; }
+button { background: transparent !important; }
+button:hover { border-color: var(--drag) !important; color: var(--drag) !important; }
+.seg input:checked + span, .seg [aria-pressed="true"], .seg .on { background: transparent !important; color: var(--drag) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drag) 55%, transparent); }
+.stat .lab, .ctl label, .key, .legend { font-size: 10.5px !important; letter-spacing: 0.02em; }
+.stat .lab { white-space: normal !important; line-height: 14px !important; }
+.stat .val { font-size: 17px !important; line-height: 22px !important; font-weight: 400 !important; }
+input[type=range] { -webkit-appearance: none !important; appearance: none !important; height: 22px !important; background: transparent !important; cursor: pointer; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px; background: var(--hair); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--drag) !important; box-shadow: 0 0 0 2px var(--bg); }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+input[type=range]:disabled { opacity: 0.35; }
+@media (min-width: 620px) { .wrap > .body { grid-template-columns: minmax(0, 1fr) 132px !important; } }   /* Figure 3: room for the mono labels of its two sliders */
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panels">
+  <div class="fig" id="fig">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <svg id="plot" role="group" aria-label="The plane of the step h. The gradient step, minus g, can be dragged. Signum steps to the corner of the ball of the 1→∞ norm. Steepest descent has the same direction, and its length is the Signum step times the dual norm of g, the number shown beside the plot.">
+      <defs>
+        <filter id="soft" x="-80%" y="-80%" width="260%" height="260%">
+          <feDropShadow dx="0" dy="1" stdDeviation="1.3"></feDropShadow>
+        </filter>
+      </defs>
+      <g id="axes"></g>
+      <rect id="ball" fill="none" stroke="var(--ink)" stroke-width="1.2" stroke-linejoin="round"></rect>
+      <line id="g-line" stroke="var(--ink)" stroke-width="1.2" stroke-linecap="round"></line>
+      <line id="sd-line" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"></line>
+      <circle id="origin" r="2.5" fill="var(--ink)"></circle>
+      <g id="sig"><rect x="-5.5" y="-5.5" width="11" height="11" fill="var(--ink)" stroke="var(--bg)" stroke-width="2" stroke-linejoin="round" filter="url(#soft)"></rect></g>
+      <g id="sd"><circle r="6" fill="var(--muted)" stroke="var(--bg)" stroke-width="2" filter="url(#soft)"></circle></g>
+      <g id="handle" tabindex="0" role="slider" aria-label="Gradient g. The arrow keys move the step minus g." aria-valuemin="0" aria-valuemax="3">
+        <circle class="focus" r="17" fill="none" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="2 3"></circle>
+        <circle id="halo" r="8" fill="var(--ink)" fill-opacity="0.07" stroke="var(--ink)" stroke-opacity="0.3" stroke-width="1"></circle>
+        <circle id="dhalo" r="12.5" fill="none" stroke="var(--drag)" stroke-opacity="0.45" stroke-width="1.5"></circle>   <!-- the handle of every draggable point of the post: orange, as in Distill -->
+        <circle id="ring" r="9" fill="var(--drag)" filter="url(#soft)"></circle>
+        <path id="hand" fill="#fff" d="M23 5.5V20c0 2.2-1.8 4-4 4h-7.3c-1.08 0-2.1-.43-2.85-1.19L1 14.83s1.26-1.23 1.3-1.25c.22-.19.49-.29.79-.29.22 0 .42.06.6.16.04.01 4.31 2.46 4.31 2.46V4c0-.83.67-1.5 1.5-1.5S11 3.17 11 4v7h1V1.5c0-.83.67-1.5 1.5-1.5S15 .67 15 1.5V11h1V2.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V11h1V5.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5z"></path>
+        <circle r="22" fill="transparent"></circle>
+      </g>
+    </svg>
+  </div>
+  <div class="side">
+    <div class="stat"><span class="lab">Dual norm</span><span class="val" id="dual-out"></span></div>
+    <button id="play" type="button" aria-pressed="false"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path id="play-icon"></path></svg><span id="play-text">Play</span></button>
+  </div>
+  </div>
+  <ul class="key" aria-label="Legend">
+    <li><svg width="12" height="12" aria-hidden="true"><rect x="0.6" y="0.6" width="10.8" height="10.8" fill="none" stroke="var(--ink)" stroke-width="1.2"></rect></svg><span>‖·‖<sub style="line-height:0">1→∞</sub> ball</span></li>
+    <li><svg width="12" height="12" aria-hidden="true"><rect x="0.5" y="0.5" width="11" height="11" fill="var(--ink)" stroke="var(--bg)" stroke-width="2" stroke-linejoin="round" filter="url(#soft)"></rect></svg>Signum</li>
+    <li><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="var(--muted)" stroke="var(--bg)" stroke-width="2" filter="url(#soft)"></circle></svg>Steepest descent</li>
+    <li><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7.3" fill="none" stroke="var(--drag)" stroke-opacity="0.45" stroke-width="1.2"></circle><circle cx="8" cy="8" r="5.3" fill="var(--drag)"></circle></svg><span>−<i style="font-family: var(--math)">g</i></span></li>
+    <li><svg width="18" height="12" aria-hidden="true"><rect width="18" height="12" rx="2" fill="var(--paper)" fill-opacity="0.4"></rect><rect x="3" y="2" width="12" height="8" rx="4" fill="var(--paper)" fill-opacity="0.5"></rect><rect x="6" y="4" width="6" height="4" rx="2" fill="var(--paper)"></rect></svg>Bound level sets</li>
+  </ul>
+</div>
+<script>
+(function () {
+  // ---- mathematics (two coordinates, in units of the learning rate) ----
+  const DEFAULT = [2, 0.5];
+  const GMAX = 3;                                                           // the bound on the dual norm of g, so that every step stays in view
+  const sgn = x => (x > 0) - (x < 0);                                       // 0 at 0
+  const dual = g => Math.abs(g[0]) + Math.abs(g[1]);                        // the dual of the 1→∞ norm
+  const signum = g => [0 - sgn(g[0]), 0 - sgn(g[1])];                       // Signum, a corner of the ball
+  const steepest = g => { const s = dual(g); return [0 - s * sgn(g[0]), 0 - s * sgn(g[1])]; };
+  // the steepest-descent bound <g, h> + max(|h1|, |h2|)^2 / 2, minimised by steepest(g) with the value -dual(g)^2 / 2
+  const bound = (g, h1, h2) => { const m = Math.max(Math.abs(h1), Math.abs(h2)); return g[0] * h1 + g[1] * h2 + 0.5 * m * m; };
+  const clampG = g => { const s = dual(g); return s > GMAX ? [g[0] * GMAX / s, g[1] * GMAX / s] : [g[0], g[1]]; };
+
+  // the path of "Play": an ellipse through the default point inside one quadrant, on which the dual norm runs from 0.67 to 2.73.
+  // Its second entry stays below 0.55, so that the handle at -g passes well clear of the Signum corner. It is run once, clockwise, so that the dual norm first grows
+  const LOOP = { c: [1.4, 0.3], r: [1, 0.25], period: 6 };
+  const loop = th => [LOOP.c[0] + LOOP.r[0] * Math.cos(th), LOOP.c[1] + LOOP.r[1] * Math.sin(th)];
+  const loopPhase = g => Math.atan2((g[1] - LOOP.c[1]) / LOOP.r[1], (g[0] - LOOP.c[0]) / LOOP.r[0]);
+
+  // a critically damped spring, integrated exactly for a fixed target; OMEGA = 24 / s reaches 1 / e of the distance in 90 ms
+  const OMEGA = 24;
+  function springStep(o, dt) {
+    const d = o.x - o.to, a = (o.v + OMEGA * d) * dt, e = Math.exp(-OMEGA * dt);
+    o.x = o.to + (d + a) * e;
+    o.v = (o.v - OMEGA * a) * e;
+    if (Math.abs(o.x - o.to) < o.eps && Math.abs(o.v) < o.eps * OMEGA) { o.x = o.to; o.v = 0; return false; }
+    return true;
+  }
+
+  // numbers: a true minus sign, never -0, never NaN
+  function fix(v, digits) {
+    if (!isFinite(v)) return '–';
+    const t = Math.abs(v).toFixed(digits);
+    return (v < 0 && Number(t) !== 0 ? '−' : '') + t;
+  }
+  // ---- end of mathematics ----
+
+  // ---- the theme: the embedding page's where it can be read, else the system's ----
+  const root = document.documentElement;
+  let host = null;                                                          // the embedding page's document, when it is of the same origin
+  try { if (window.parent !== window && parent.document && parent.document.documentElement) host = parent.document; } catch (e) { host = null; }
+  const system = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const token = name => getComputedStyle(root).getPropertyValue(name).trim();
+  function rgbOf(c) {                                                       // [r, g, b, alpha] of #rgb, #rrggbb, rgb() or rgba(); null otherwise
+    let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+    if (m) { const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]; return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)).concat(1); }
+    m = /^rgba?\(([^)]*)\)$/i.exec(c);
+    if (m) { const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat); if (p.length >= 3 && p.every(isFinite)) return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
+    return null;
+  }
+  let themed = () => {}, theme = '', later = 0;                             // the recolouring, set once the drawing exists
+  function applyTheme() {
+    let dark = !!(system && system.matches), bg = '';
+    if (host) try { dark = true; bg = getComputedStyle(host.body).backgroundColor; } catch (e) {}
+    const c = rgbOf(bg), now = (dark ? 'dark ' : 'light ') + (c && c[3] >= 0.99 ? bg : '');
+    if (now === theme) return;
+    theme = now;
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    if (c && c[3] >= 0.99) root.style.setProperty('--bg', bg); else root.style.removeProperty('--bg');
+    themed();
+    if (host) { clearTimeout(later); later = setTimeout(applyTheme, 1000); }   // the page may still be fading to its new background
+  }
+  if (host) {
+    try {
+      new MutationObserver(applyTheme).observe(host.documentElement, { attributes: true });
+      if (host.body) host.body.addEventListener('transitionend', ev => { if (ev.target === host.body) applyTheme(); });
+      const font = [...host.querySelectorAll('link[rel="stylesheet"]')].find(l => (l.getAttribute('href') || '').includes('fonts.googleapis.com'));
+      if (font) document.head.appendChild(document.importNode(font, false));   // the page's Roboto
+    } catch (e) {}
+  } else if (system) {
+    if (system.addEventListener) system.addEventListener('change', applyTheme); else if (system.addListener) system.addListener(applyTheme);
+  }
+  applyTheme();
+
+  const $ = id => document.getElementById(id);
+  const set = (el, attrs) => { for (const k in attrs) el.setAttribute(k, attrs[k]); };
+  const clamp01 = t => Math.max(0, Math.min(1, t));
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  const svg = $('plot'), fig = $('fig'), canvas = $('field'), ctx = canvas.getContext('2d');
+  const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  const VX0 = 4.2, VY = 3.2;                                                // the view [-VX, VX] x [-VY, VY], equal scales
+  const UMAX = 62;                                                          // px per unit at most, so that the figure stays under 500 px tall
+  let VX = VX0;                                                             // VX0, or more where the plot is wider than UMAX allows
+  const PAD_L = 30, PAD_R = 6, PAD_T = 6, PAD_B = 26;
+  const RING = 9, HALO = 12.5;                                              // the radii of the handle's disc and of its orange halo
+  let u = 0, laid = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;                      // px per unit, the width of the last layout, the plot's edges
+  const sx = x => PAD_L + (x + VX) * u, sy = y => PAD_T + (VY - y) * u;
+
+  // ---- the state: every displayed quantity is a spring that follows its target ----
+  const springs = [];
+  const spring = (x, eps) => { const o = { x, to: x, v: 0, eps }; springs.push(o); return o; };
+  const G = [spring(DEFAULT[0], 2e-4), spring(DEFAULT[1], 2e-4)];           // the gradient
+  const C = [spring(-1, 2e-4), spring(-1, 2e-4)];                           // the Signum step, which glides along the edge between two corners
+  const HOVER = spring(0, 1e-3);                                            // the ring of the handle
+  let intro = REDUCED ? 1 : 0, started = REDUCED;
+  let playing = false, phase = 0, finish = 0, dragging = false, hovered = false, focused = false, grab = [0, 0];
+
+  // the targets that follow from the displayed gradient
+  function aim() {
+    const st = signum([G[0].x, G[1].x]);
+    C[0].to = st[0]; C[1].to = st[1];
+    HOVER.to = dragging ? 1.4 : (hovered || focused) ? 1 : 0;
+  }
+
+  // ---- the field: soft level sets of the steepest-descent bound, darkest at its minimiser ----
+  const BANDS = 5, DELTA = 0.95;                                            // levels are equally spaced in sqrt(2 (bound - minimum))
+  const LUT = new Uint32Array(256);                                         // the ramp from the background to the paper token, as little-endian RGBA without alpha
+  function tint() {
+    const lo = rgbOf(token('--bg')), hi = rgbOf(token('--paper'));
+    if (!lo || !hi) return;
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255, ch = k => Math.round(lo[k] - t * (lo[k] - hi[k]));
+      LUT[i] = (ch(2) << 16) | (ch(1) << 8) | ch(0);
+    }
+  }
+  tint();
+  let image = null, pixels = null, cw = 0, ch = 0, uc = 0, fadeX = null, fadeY = null, painted = [NaN, NaN];
+  function paint(g) {
+    if (!pixels) return;
+    const g1 = g[0], g2 = g[1], at = steepest(g), low = bound(g, at[0], at[1]), inv = 1 / uc, soft = 1.3 / (uc * DELTA);
+    for (let j = 0, k = 0; j < ch; j++) {
+      const h2 = VY - (j + 0.5) * inv, a2 = Math.abs(h2), fy = fadeY[j];
+      for (let i = 0; i < cw; i++, k++) {
+        const h1 = (i + 0.5) * inv - VX, a1 = Math.abs(h1);
+        let m, d1, d2;                                                      // the max entry, and the gradient of the bound; then bound(g, h1, h2) inline
+        if (a1 >= a2) { m = a1; d1 = g1 + h1; d2 = g2; } else { m = a2; d1 = g1; d2 = g2 + h2; }
+        const c = g1 * h1 + g2 * h2 + 0.5 * m * m - low;
+        const t = c > 0 ? Math.sqrt(2 * c) : 0, q = t / DELTA;
+        let b = Math.floor(q);
+        const w = Math.min(0.5, soft * Math.sqrt(d1 * d1 + d2 * d2) / (t + 1e-6)), fr = q - b;
+        if (fr > 1 - w) { const e = (fr - 1 + w) / w; b += e * e * (3 - 2 * e); }
+        const shade = b >= BANDS ? 0 : (1 - b / BANDS) * 255 + 0.5 | 0;
+        pixels[k] = ((fadeX[i] * fy + 0.5 | 0) << 24) | LUT[shade];
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    painted = [g1, g2];
+  }
+
+  // ---- the parts that depend on the size only ----
+  function layout() {
+    const width = fig.clientWidth;
+    if (!width) return;
+    const span = width - PAD_L - PAD_R;                                     // a wide plot keeps its height and shows more of h1
+    laid = width; u = Math.min(span / (2 * VX0), UMAX); VX = u < UMAX ? VX0 : span / (2 * u);
+    const pw = 2 * VX * u, ph = 2 * VY * u, height = PAD_T + ph + PAD_B;
+    x0 = sx(-VX); x1 = sx(VX); y0 = sy(-VY); y1 = sy(VY);
+    set(svg, { width, height, viewBox: `0 0 ${width} ${height}` });
+    fig.parentNode.style.setProperty('--side', ph + 'px');                  // the column beside the plot is as tall as the plot's frame
+
+    const dpr = window.devicePixelRatio || 1, scale = Math.min(dpr, Math.sqrt(280000 / (pw * ph)));
+    cw = Math.max(2, Math.round(pw * scale)); ch = Math.max(2, Math.round(ph * scale)); uc = cw / (2 * VX);
+    canvas.width = cw; canvas.height = ch;
+    canvas.style.left = PAD_L + 'px'; canvas.style.top = PAD_T + 'px'; canvas.style.width = pw + 'px'; canvas.style.height = ph + 'px';
+    image = ctx.createImageData(cw, ch); pixels = new Uint32Array(image.data.buffer);
+    const fade = n => { const out = new Float32Array(n), edge = 0.22 * uc;   // the field fades out at the plot's edges
+      for (let i = 0; i < n; i++) { const t = clamp01(Math.min(i + 0.5, n - i - 0.5) / edge); out[i] = t * t * (3 - 2 * t); } return out; };
+    fadeX = fade(cw); fadeY = fade(ch).map(v => v * 255);
+    painted = [NaN, NaN];
+
+    const hair = 'stroke="var(--hair)" stroke-width="1" shape-rendering="crispEdges" fill="none"';
+    const minus = v => (v < 0 ? '−' : '') + Math.abs(v);
+    let axes = `<path d="M${x0} ${y1} V${y0} H${x1}" ${hair}/>`;
+    [-8, -6, -4, -2, 0, 2, 4, 6, 8].filter(v => Math.abs(v) <= VX - 0.1).forEach(v => { axes += `<path d="M${sx(v)} ${y0} v4" ${hair}/><text class="tick" x="${sx(v)}" y="${y0 + 18}" text-anchor="middle">${minus(v)}</text>`; });
+    [-2, 0, 2].forEach(v => { axes += `<path d="M${x0} ${sy(v)} h-4" ${hair}/><text class="tick" x="${x0 - 7}" y="${sy(v) + 4}" text-anchor="end">${minus(v)}</text>`; });
+    axes += `<text class="math" x="${x1 - 5}" y="${y0 - 7}" text-anchor="end"><tspan class="it">h</tspan>₁/<tspan class="it">η</tspan></text><text class="math" x="${x0 + 7}" y="${y1 + 14}"><tspan class="it">h</tspan>₂/<tspan class="it">η</tspan></text>`;
+    $('axes').innerHTML = axes;
+    set($('ball'), { x: sx(-1), y: sy(1), width: 2 * u, height: 2 * u });
+    set($('origin'), { cx: sx(0), cy: sy(0) });
+  }
+
+  // ---- drawing, from the displayed state only ----
+  function render() {
+    if (!u) return;
+    const k = intro, e = ease(k);
+    const g = [G[0].x, G[1].x], s = dual(g);
+    const ox = sx(0), oy = sy(0);
+    const hx = ox - g[0] * u * e, hy = oy + g[1] * u * e;                   // the gradient step
+    const qx = ox + C[0].x * u * e, qy = oy - C[1].x * u * e;               // Signum
+    const tx = ox + s * C[0].x * u * e, ty = oy - s * C[1].x * u * e;       // steepest descent, through the corner by construction
+
+    if (g[0] !== painted[0] || g[1] !== painted[1]) paint(g);
+    canvas.style.opacity = k;
+
+    const ball = $('ball'), around = 8 * u;
+    if (k < 1) set(ball, { 'stroke-dasharray': `${around} ${around}`, 'stroke-dashoffset': around * (1 - ease(clamp01(k / 0.8))), visibility: k > 0 ? 'visible' : 'hidden' });
+    else { ball.removeAttribute('stroke-dasharray'); ball.removeAttribute('stroke-dashoffset'); ball.removeAttribute('visibility'); }
+    set($('origin'), { opacity: clamp01(k * 4) });
+
+    // the two lines from the origin
+    const pop = ease(clamp01(k / 0.7)), grow = pop * (1 + 0.1 * Math.min(1, HOVER.x));
+    const lim = HALO * grow + 0.75, gl = Math.hypot(hx - ox, hy - oy), cut = gl > lim ? (gl - lim) / gl : 0;   // the line ends at the outer edge of the halo
+    set($('g-line'), { x1: ox, y1: oy, x2: ox + (hx - ox) * cut, y2: oy + (hy - oy) * cut, opacity: gl > lim ? clamp01(k * 4) : 0 });
+    set($('sd-line'), { x1: ox, y1: oy, x2: tx, y2: ty, opacity: clamp01(k * 4) });
+
+    // the markers
+    set($('sig'), { transform: `translate(${qx} ${qy}) scale(${pop})` });
+    set($('sd'), { transform: `translate(${tx} ${ty}) scale(${pop})` });
+    set($('handle'), { transform: `translate(${hx} ${hy})`, 'aria-valuenow': fix(s, 2), 'aria-valuetext': `g = (${fix(G[0].to, 2)}, ${fix(G[1].to, 2)}), dual norm ${fix(dual([G[0].to, G[1].to]), 2)}` });
+    set($('ring'), { r: RING * grow });
+    set($('dhalo'), { r: HALO * grow });
+    set($('hand'), { transform: `scale(${grow.toFixed(3)}) translate(-5.3 -5.7) scale(0.455)` });
+    set($('halo'), { r: (HALO + 5 * HOVER.x) * pop, opacity: clamp01(HOVER.x * 2) });
+
+    $('dual-out').textContent = fix(s, 2);
+  }
+
+  // ---- one loop for every motion; it stops when everything is at rest ----
+  let raf = 0, timer = 0, last = 0, running = false;
+  function wake() { if (running) return; running = true; last = performance.now(); schedule(); }
+  function schedule() { raf = requestAnimationFrame(frame); timer = setTimeout(frame, 150); }   // the timer moves it where frames are not delivered
+  function frame() {
+    cancelAnimationFrame(raf); clearTimeout(timer);
+    const now = performance.now(), dt = Math.max(0, now - last) / 1000;
+    last = now;
+    let busy = false;
+    if (started && intro < 1) { intro = Math.min(1, intro + dt / 0.6); busy = intro < 1; }
+    if (playing) {
+      phase = Math.max(finish, phase - 2 * Math.PI * dt / LOOP.period);
+      const to = loop(phase);
+      G[0].to = to[0]; G[1].to = to[1];
+      if (phase === finish) setPlaying(false);                              // once round, and the point comes to rest where it joined
+      busy = true;
+    }
+    const move = o => { if (o.x === o.to && o.v === 0) return; if (REDUCED) { o.x = o.to; o.v = 0; } else if (springStep(o, dt)) busy = true; };
+    G.forEach(move);
+    aim();
+    springs.forEach(o => { if (o !== G[0] && o !== G[1]) move(o); });
+    render();
+    if (busy) schedule(); else running = false;
+  }
+
+  // ---- "Play": g goes once round the loop, or until it is stopped ----
+  function setPlaying(on) {
+    playing = on;
+    $('play-text').textContent = on ? 'Stop' : 'Play';
+    $('play-icon').setAttribute('d', on ? 'M1 1 H9 V9 H1 Z' : 'M1.5 0.5 L9.5 5 L1.5 9.5 Z');
+    $('play').setAttribute('aria-pressed', on);
+  }
+  function stopPlay() {
+    if (!playing) return;
+    setPlaying(false);
+    G.forEach(o => { o.to = o.x + o.v / OMEGA; });                          // the point comes to rest without turning back
+    wake();
+  }
+  $('play').addEventListener('click', () => {
+    if (playing) return stopPlay();
+    phase = loopPhase([G[0].x, G[1].x]);                                    // the loop is joined at its nearest phase
+    finish = phase - 2 * Math.PI;
+    setPlaying(true); wake();
+  });
+
+  // ---- the handle ----
+  const handle = $('handle');
+  function place(g, direct) {
+    const c = clampG(g);
+    G.forEach((o, i) => { o.to = c[i]; if (direct) { o.x = c[i]; o.v = 0; } });
+    wake();
+  }
+  handle.addEventListener('pointerdown', ev => {
+    if (ev.button) return;
+    ev.preventDefault();
+    const box = svg.getBoundingClientRect();
+    intro = 1;
+    grab = [ev.clientX - box.left - (sx(0) - G[0].x * u), ev.clientY - box.top - (sy(0) + G[1].x * u)];
+    dragging = true; stopPlay();
+    document.documentElement.classList.add('dragging');
+    try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+    wake();
+  });
+  handle.addEventListener('pointermove', ev => {
+    if (!dragging) return;
+    const box = svg.getBoundingClientRect();
+    place([(sx(0) - (ev.clientX - box.left - grab[0])) / u, (ev.clientY - box.top - grab[1] - sy(0)) / u], true);
+  });
+  const drop = () => { if (!dragging) return; dragging = false; document.documentElement.classList.remove('dragging'); wake(); };
+  handle.addEventListener('pointerup', drop);
+  handle.addEventListener('pointercancel', drop);
+  handle.addEventListener('lostpointercapture', drop);
+  handle.addEventListener('pointerenter', () => { hovered = true; wake(); });
+  handle.addEventListener('pointerleave', () => { hovered = false; wake(); });
+  handle.addEventListener('focus', () => { focused = handle.matches(':focus-visible'); wake(); });
+  handle.addEventListener('blur', () => { focused = false; wake(); });
+  handle.addEventListener('keydown', ev => {
+    const move = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];   // the handle is at -g
+    if (!move) return;
+    ev.preventDefault(); stopPlay();
+    const by = ev.shiftKey ? 0.5 : 0.1, round = v => Math.round(v * 100) / 100 + 0;
+    place([round(G[0].to + move[0] * by), round(G[1].to + move[1] * by)], false);
+  });
+
+  // ---- the iframe's height follows the content's, where the embedding page lets the figure set it ----
+  let frameEl = null;
+  try { frameEl = window.frameElement; } catch (e) { frameEl = null; }
+  const wrap = document.querySelector('.wrap');
+  function fit() {                                                          // the bottom of the content, not scrollHeight, which never falls below the frame
+    if (!frameEl) return;
+    try {
+      const need = Math.ceil(wrap.getBoundingClientRect().bottom + window.scrollY + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0));
+      if (Math.abs(frameEl.clientHeight - need) > 1) frameEl.style.height = need + 'px';
+    } catch (e) {}
+  }
+  window.addEventListener('resize', fit);
+  window.addEventListener('load', fit);
+
+  // the layout changes the height of the observed figure, so it runs in the next frame and only for a new width
+  const resize = () => { layout(); render(); fit(); };
+  let relayout = 0;
+  const resized = () => { if (fig.clientWidth === laid) return; cancelAnimationFrame(relayout); relayout = requestAnimationFrame(resize); };
+  if (window.ResizeObserver) new ResizeObserver(resized).observe(fig); else window.addEventListener('resize', resized);
+  setPlaying(false); resize();
+  themed = () => { tint(); painted = [NaN, NaN]; render(); };               // a new theme repaints the field; the strokes and fills follow their tokens
+  if (document.fonts) {                                                     // the height of the text changes when the page's font arrives
+    if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', resize);
+    if (document.fonts.ready) document.fonts.ready.then(resize);
+  }
+
+  // the picture draws in when the figure is first seen
+  const begin = () => { if (started) return; started = true; wake(); };
+  if (!started && window.IntersectionObserver) {
+    const seen = new IntersectionObserver(entries => { if (entries.some(en => en.isIntersecting)) { seen.disconnect(); begin(); } });
+    seen.observe(svg);
+  } else begin();
+})();
+</script>
+</body>
+</html>
