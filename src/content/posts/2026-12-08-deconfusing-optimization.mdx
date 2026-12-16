@@ -801,7 +801,7 @@ $$
 
 the gradient clipping, which has been a common practice in deep learning for quite a while. For example, it's usual to clip the gradients by $0.5$ or $1$ in training large models, motivating it heuristically as a tool to alleviate the noise before combining with other local step selection models.
 
-The RTR model allows to provide it with a theoretical grounding, as clipping the gradient at the threshold $\lambda$ and taking a gradient step with the learning rate $\alpha$ gives
+The RTR model gives it a theoretical grounding, as clipping the gradient at the threshold $\lambda$ and taking a gradient step with the learning rate $\alpha$ gives
 
 <div class="xref" id="eq-clip-equivalence"></div>
 
