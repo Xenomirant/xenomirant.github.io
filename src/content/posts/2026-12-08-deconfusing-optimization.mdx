@@ -576,7 +576,7 @@ $$
 \Pi_C(X) := \arg\min_{Z\in C}\|Z - X\|_F \tag{18}
 $$
 
-be the Euclidean projection, that is, the projection in $\|\cdot\|_F$, onto a nonempty closed convex set $C$.
+be the Euclidean projection onto a nonempty closed convex set $C$.
 Then
 
 <div class="xref" id="eq-rtr-step"></div>
@@ -592,9 +592,9 @@ $$
 \langle G, H\rangle + \frac{\lambda}{2\eta}\|H\|_F^2 = \frac{\lambda}{2\eta}\Big\|H + \frac{\eta}{\lambda}G\Big\|_F^2 - \frac{\eta}{2\lambda}\|G\|_F^2 ,
 $$
 
-and the last term does not depend on $H$.
+and noticing that the last term does not depend on $H$.
 
-Hence $H^\star$ is the point of the ball $\eta B_\dagger$ closest to $-\cfrac{\eta}{\lambda}G$ in $\|\cdot\|_F$, that is,
+Hence $H^\star$ is the point of the ball $\eta B_\dagger$ closest to $-\cfrac{\eta}{\lambda}G$ in $\|\cdot\|_F$, 
 
 $$
 H^\star = \Pi_{\eta B_\dagger}\Big(-\frac{\eta}{\lambda}G\Big) = -\eta\,\Pi_{B_\dagger}(G/\lambda) ,
@@ -671,7 +671,7 @@ $$
 \mathcal{L}'(y) = -\frac{1}{1 + e^{y}}, \qquad \mathcal{L}''(y) = \frac{e^{y}}{(1 + e^{y})^2} = \lvert\mathcal{L}'(y)\rvert\,\big(1 - \lvert\mathcal{L}'(y)\rvert\big) \le \lvert\mathcal{L}'(y)\rvert .
 $$
 
-Hence the logistic loss is $(L_0, L_1)$-smooth with $L_0 = 0$ and $L_1 = 1$.
+which shows that the logistic loss is $(L_0, L_1)$-smooth with $L_0 = 0$ and $L_1 = 1$.
 
 The curvature along a step is then bounded as before, with the constant $L_0$ replaced by a weight that depends on the input,
 
@@ -791,7 +791,7 @@ where the second inequality holds since $\sigma_i(S) \in [0, 1]$, and for $S = U
 
 ### Clipped gradient descent
 
-For $B_F$ the RTR step is
+For $B_F$ the RTR step gives
 
 <div class="xref" id="eq-clip-step"></div>
 
@@ -799,7 +799,9 @@ $$
 -\eta\,\frac{G}{\max(\lambda, \|G\|_F)} , \tag{20}
 $$
 
-the gradient clipping, which is quite common deep learning practice. For example, it's usual to clip the gradients by $0.5$ or $1$ in training large models, which is often motivated heuristically as a tool to alleviate the noise and combined with other local step selection models. Nonetheless, it can be seen that clipping the gradient at the threshold $\lambda$ and taking a gradient step with the learning rate $\alpha$ gives
+the gradient clipping, which has been a common practice in deep learning for quite a while. For example, it's usual to clip the gradients by $0.5$ or $1$ in training large models, motivating it heuristically as a tool to alleviate the noise before combining with other local step selection models.
+
+The RTR model allows to provide it with a theoretical grounding, as clipping the gradient at the threshold $\lambda$ and taking a gradient step with the learning rate $\alpha$ gives
 
 <div class="xref" id="eq-clip-equivalence"></div>
 
@@ -809,7 +811,7 @@ $$
 
 which is the step <a class="xref-link" href="#eq-clip-step">(20)</a> with $\eta = \alpha\lambda$.
 
-Hence clipped SGD is the RTR step for the Frobenius ball, with the weight $\lambda$ as its threshold.
+Thus, clipped SGD is the RTR step for the Frobenius ball, with the weight $\lambda$ as its threshold.
 Its length $\eta\min(1, \|G\|_F/\lambda)$ gives it both [properties](#what-the-dual-norm-was-doing) we care about, initialisation independence and convergence with a fixed step size .
 
 With $\eta = 1/L_1$ and $\lambda = L_0/L_1$ this length is within a factor of $2$ of the length $q/(L_0 + L_1q)$ of steepest descent with the local constant <a class="xref-link" href="#eq-local-constant">(16)</a>.
