@@ -355,6 +355,17 @@ input[type=range]:disabled { opacity: 0.35; }
     }
   }
 
+  // the values 1, 2, 5 times a power of ten in [lo, hi], thinned to at most four
+  function logTicks(lo, hi) {
+    let v = [];
+    for (let k = Math.floor(Math.log10(lo)); k <= Math.log10(hi); k++) for (const u of [1, 2, 5]) {
+      const x = u * Math.pow(10, k);
+      if (x >= lo * 0.999 && x <= hi * 1.001) v.push(x);
+    }
+    if (v.length > 4) v = v.filter(x => !/^2/.test(String(x)) || x === v[v.length - 1]);
+    return v.map(x => ({ v: x, text: String(x) }));
+  }
+
   // ---- a monotone cubic through points sorted by x (Steffen's tangents: no overshoot)
   function tangents(P) {
     const n = P.length, s = [], m = new Array(n);
@@ -416,10 +427,10 @@ input[type=range]:disabled { opacity: 0.35; }
   }
 
   function spans(task, zoom, p, loss) {                                     // per line the values it shows: zoomed, over the last 40 % of training
-    const n = task.steps.length, from = 0.6 * task.steps[n - 1];
+    const n = task.steps.length, s1 = task.steps.find(v => v > 0), from = s1 * Math.pow(task.steps[n - 1] / s1, 0.6);   // the right 40 % of the logarithmic step axis
     return SLOTS.map((l, s) => {
       const y = curveOf(task, s, p, loss);
-      return y && (zoom ? y.filter((v, i) => task.steps[i] >= from).concat(valueAt(task.steps, y, from)) : y);
+      return y && (zoom ? y.filter((v, i) => task.steps[i] >= from).concat(valueAt(task.steps, y, from)) : y.filter((v, i) => task.steps[i] > 0));
     });
   }
 
@@ -486,8 +497,9 @@ input[type=range]:disabled { opacity: 0.35; }
     return n;
   }
 
-  const Yof = (c, v) => L.C - L.pad - (v - c.lo) / (c.hi - c.lo) * (L.C - 2 * L.pad);
-  const Xof = (d, i) => d.task.steps[i] / d.max * L.W;
+  // both axes are logarithmic; the evaluation at step 0 has no place on the step axis and is not drawn
+  const Yof = (c, v) => L.C - L.pad - Math.log(v / c.lo) / Math.log(c.hi / c.lo) * (L.C - 2 * L.pad);
+  const Xof = (d, i) => d.task.steps[i] > 0 ? Math.log(d.task.steps[i] / d.min) / Math.log(d.max / d.min) * L.W : NaN;
   const copy = c => ({ x0: c.x0, lo: c.lo, hi: c.hi, la: c.la, a: c.a.slice(), ly: c.ly.slice(), ys: c.ys.slice() });
 
   // ---- where the controls send the figure: per panel its place, its range of the loss, its lines and its labels
@@ -505,7 +517,7 @@ input[type=range]:disabled { opacity: 0.35; }
       const col = k % L.cols, range = { lo, hi };
       return { x0: GUTTER + col * (L.W + L.gap) + (col > m % L.cols ? L.lw : 0), lo, hi, ys, ticks: twoTicks(lo, hi), lab: k === m,
                note: ys.map((y, s) => off.includes(s) ? fmt(y[n - 1], 2) : ''),
-               ly: dodge(ys.map(y => y ? clamp(Yof(range, y[n - 1]), 0, L.C) : null), 7, L.C + 3, 14) };
+               ly: dodge(ys.map(y => y ? clamp(Yof(range, y[n - 1]), 0, L.C) : null), 7, L.C + 3, 15) };
     });
   }
 
@@ -594,10 +606,10 @@ input[type=range]:disabled { opacity: 0.35; }
       if (named && d.name[s].dataset.note !== d.note[s]) label(d.name[s], s, true, d.name[s].dataset.note = d.note[s]);
       if (!named && d.name[s]) { d.lead[s].remove(); d.name[s].remove(); d.lead[s] = d.name[s] = null; }
       if (!line) continue;
-      const pts = c.ys[s].map((v, i) => [Xof(d, i), Yof(c, v)]);
+      const pts = c.ys[s].map((v, i) => [Xof(d, i), Yof(c, v)]).filter(q => q[0] === q[0]);
       d.path[s].setAttribute('d', bezier(pts, tangents(pts)));
       if (named) {
-        d.lead[s].setAttribute('d', `M${px(L.W + 3)} ${px(clamp(pts[n - 1][1], 0, L.C))}L${px(L.W + 9)} ${px(c.ly[s])}`);
+        d.lead[s].setAttribute('d', `M${px(L.W + 3)} ${px(clamp(pts[pts.length - 1][1], 0, L.C))}L${px(L.W + 9)} ${px(c.ly[s])}`);
         d.name[s].setAttribute('y', px(c.ly[s] + 4));
       }
     }
@@ -679,14 +691,14 @@ input[type=range]:disabled { opacity: 0.35; }
     el(back, 'text', { x: px((GUTTER + cw) / 2), y: L.H - 7, 'text-anchor': 'middle' }, 'step');
 
     P = DATA.map((task, k) => {
-      const col = k % cols, top = 22 + Math.floor(k / cols) * L.pitch, n = task.steps.length, max = task.steps[n - 1];
+      const col = k % cols, top = 22 + Math.floor(k / cols) * L.pitch, n = task.steps.length, max = task.steps[n - 1], min = task.steps.find(v => v > 0);
       const g = el(root, 'g'), far = GUTTER + col * (W + gap) + (col ? lw : 0);                                // the panel is never farther right than this
-      const d = { k, task, top, max, g, ticks: [], cur: null, path: [], name: [], lead: [], note: [], tone: SLOTS.map(() => ({ d: 1, dt: 1, e: 0, et: 0 })) };
+      const d = { k, task, top, max, min, g, ticks: [], cur: null, path: [], name: [], lead: [], note: [], tone: SLOTS.map(() => ({ d: 1, dt: 1, e: 0, et: 0 })) };
       el(g, 'text', { class: 'title', x: px(Math.min(0, cw - far - titles[k])), y: -8 }, task.name.toUpperCase());
       d.grid = el(g, 'g');
       el(g, 'line', { x1: 0, y1: C, x2: px(W), y2: C, stroke: HAIR });
-      for (const q of twoTicks(0, max)) {
-        const x = px(q.v / max * W);
+      for (const q of logTicks(min, max)) {
+        const x = px(Math.log(q.v / min) / Math.log(max / min) * W);
         el(g, 'line', { x1: x, y1: C, x2: x, y2: C + 4, stroke: HAIR });
         el(g, 'text', { class: 'tick', x, y: C + 15, 'text-anchor': 'middle' }, q.text);
       }

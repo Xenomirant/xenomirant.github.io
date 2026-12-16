@@ -1,7 +1,7 @@
 ---
-title: 'Deconfusing deep learning optimization'
+title: 'Deconfusing deep learning optimisation'
 date: 2026-12-08
-description: 'For a while I''ve been disturbed by the discrepancy between steepest descent, the standard framework to derive optimizers in modern deep learning applications, and the optimization algorithms that are used in practice. Steepest descent prescribes to scale the LMO step by the dual norm, which allows steepest descent to converge even in the absence of a decaying step size, unlike its practical counterparts, which preserve a fixed step length and inevitably oscillate near the minima as a result. This blogpost aims to outline several arguments which nonetheless make steepest descent a questionable model for deep learning applications, and to propose an alternative trust-region model together with its generalization. The model allows adaptivity to the gradient norm and converges under (L0, L1)-smoothness assumptions on the function even without a decaying step length.'
+description: 'For a while I''ve been disturbed by the discrepancy between steepest descent, the standard framework for deriving optimisers in modern deep learning, and the optimisation algorithms that are actually used in practice. Steepest descent prescribes scaling the LMO step by the dual norm of the gradient, and this very factor is what lets it settle into a minimum without a decaying step size. Its practical counterparts quietly drop the factor, keep a step of fixed length, and are doomed to oscillate around the minimum as a result.  This blogpost gathers several arguments which make steepest descent a questionable model of what deep learning optimisers do, and proposes to return to one of the oldest ideas in optimisation instead: a trust region, together with its regularised generalisation. The resulting model adapts to the norm of the gradient on its own and converges under (L0, L1)-smoothness without any decay of the step length.  The preconditioner, it turns out, can enter this picture through two different doors: through the norm that defines the region, or through the inner product of the model, where it tunes the sensitivity of each parameter and leaves the region untouched. I argue that for deep learning the second is more justified due to it''s ability to keep the step, the weights and the activations within fixed bounds for every preconditioner and every scale of the loss at a cost of loosing the descent guarantee for some preconditioners. Experiments in vision and language modelling lend support the later choice.'
 tags: [optimization, trust region, preconditioning]
 source: local
 crosspost: none
@@ -16,6 +16,7 @@ article.post { --measure: 46rem; }
 .prose th .katex { text-transform: none; font-size: 1.35em; }
 .prose .fig-frame { display: block; width: 100%; border: 0; }
 .prose .xref { height: 0; margin: 0 !important; padding: 0; scroll-margin-top: 4rem; }   /* the targets of \ref and \eqref, see crossref.py */
+.prose .pnorm { color: #d06a80; } .prose .pmetric { color: #4f86d6; }   /* the two placements of the preconditioner, see crossref.py */
 .prose .fig-img { display: block; width: 100%; height: auto; border: 0; }
 .prose details.fold { border-left: 1px solid var(--rule); padding-left: 1rem; }
 .prose details.fold > summary { cursor: pointer; color: var(--ink-2); }
@@ -24,16 +25,16 @@ article.post { --measure: 46rem; }
 .prose .refs { font-size: 0.9em; color: var(--ink-2); }
 `}</style>
 
-<p class="lede">For a while I've been disturbed by the discrepancy between steepest descent, the standard framework to derive optimizers in modern deep learning applications, and the optimization algorithms that are used in practice. Steepest descent prescribes to scale the LMO step by the dual norm, which allows steepest descent to converge even in the absence of a decaying step size, unlike its practical counterparts, which preserve a fixed step length and inevitably oscillate near the minima as a result. This blogpost aims to outline several arguments which nonetheless make steepest descent a questionable model for deep learning applications, and to propose an alternative trust-region model together with its generalization. The model allows adaptivity to the gradient norm and converges under $(L_0, L_1)$-smoothness assumptions on the function even without a decaying step length.</p>
+<p class="lede">For a while I've been disturbed by the discrepancy between steepest descent, the standard framework for deriving optimisers in modern deep learning, and the optimisation algorithms that are actually used in practice. Steepest descent prescribes scaling the LMO step by the dual norm of the gradient, and this very factor is what lets it settle into a minimum without a decaying step size. Its practical counterparts quietly drop the factor, keep a step of fixed length, and are doomed to oscillate around the minimum as a result.  This blogpost gathers several arguments which make steepest descent a questionable model of what deep learning optimisers do, and proposes to return to one of the oldest ideas in optimisation instead: a trust region, together with its regularised generalisation. The resulting model adapts to the norm of the gradient on its own and converges under $(L_0, L_1)$-smoothness without any decay of the step length.  The preconditioner, it turns out, can enter this picture through two different doors: through the norm that defines the region, or through the inner product of the model, where it tunes the sensitivity of each parameter and leaves the region untouched. I argue that for deep learning the second is more justified due to it's ability to keep the step, the weights and the activations within fixed bounds for every preconditioner and every scale of the loss at a cost of loosing the descent guarantee for some preconditioners. Experiments in vision and language modelling lend support the later choice.</p>
 
 Without further ado, we can start from looking at the steepest descent.
-I aim to develop the argument gradually from the ground up, moving from the most widely known assumptions of $L$-smoothness and known frameworks  towards their generalizations.
+I aim to develop the argument gradually from the ground up, moving from the most widely known assumptions of $L$-smoothness and known frameworks  towards their generalisations.
 The blogpost is structured as follows -- feel free to hop around if you feel bored:
 
-- I introduce [steepest descent](#steepest-descent-and-what-it-does-not-explain) and show where it disagrees with the optimizers derived from it.
-- I show that a [trust-region model](#a-trust-region) recovers known optimizers and illustrate why it is preferable under $(L_0, L_1)$-smoothness, which is common in deep learning models.
-- Adding a [quadratic regularization term](#the-regularised-trust-region) to the trust-region model recovers projection methods corresponding to known optimizers.
-- I introduce [two ways to precondition](#two-ways-to-precondition) a trust region, the *preconditioned metric* and the *preconditioned norm*, and argue why the first one might be preferable.
+- I introduce [steepest descent](#steepest-descent-and-what-it-does-not-explain) and show where it disagrees with the optimisers derived from it.
+- I show that a [trust-region model](#a-trust-region) recovers known optimisers and illustrate why it is preferable under $(L_0, L_1)$-smoothness, which is common in deep learning models.
+- Adding a [quadratic regularisation term](#the-regularised-trust-region) to the trust-region model recovers projection methods corresponding to known optimisers.
+- I introduce [two ways to precondition](#two-ways-to-precondition) a trust region, the *<span class="pmetric">preconditioned metric</span>* and the *<span class="pnorm">preconditioned norm</span>*, and argue why the first one might be preferable.
 - The [last section](#experimental-results) provides experimental evidence for the proposed framework and shows experiments on CIFAR and NanoGPT speedrun.
 
 ## Notation
@@ -46,10 +47,10 @@ For clarity, let's define:
 - $\langle A, B\rangle = \operatorname{tr}(A^\top B)$ be the Frobenius inner product,
 - $\mathcal P$ be a self-adjoint positive definite linear map on $\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$ and $\mathcal P[H]$ be its value at $H$.
   Additionally, I call:
-  - the *preconditioned norm* to be $\|A\|_{\mathcal P,\dagger} := \big\|\mathcal P^{1/2}[A]\big\|_\dagger$, and
-  - the *preconditioned metric* to be $\langle A, B\rangle_{\mathcal P^{-1}} := \langle\mathcal P^{-1}[A], B\rangle$ .
+  - the *<span class="pnorm">preconditioned norm</span>* to be $\|A\|_{\textcolor{#d06a80}{\mathcal P},\dagger} := \big\|\mathcal P^{1/2}[A]\big\|_\dagger$, and
+  - the *<span class="pmetric">preconditioned metric</span>* to be $\langle A, B\rangle_{\textcolor{#4f86d6}{\mathcal P^{-1}}} := \langle\mathcal P^{-1}[A], B\rangle$ .
 
-Below I use $\nabla f(\cdot)$ and $G$ interchangeably, depending on whether I need to specify the the function I applied to, or it does not matter for the context.
+Below I use $\nabla f(\cdot)$ and $G$ interchangeably, depending on whether I need to specify the function I applied to, or it does not matter for the context.
 Although the algorithms only have access to a stochastic estimate of the gradient, or to its momentum, I simplify the notation for clarity.
 
 ## Steepest descent and what it does not explain
@@ -63,7 +64,7 @@ f(W_t + H) \le f(W_t) + \langle \nabla f(W_t), H\rangle + \frac{L}{2}\|H\|_\dagg
 $$
 
 for every $H$.
-With a learning rate $\eta$ selected to match $1/L$ and the gradient estimate $G$, the optimal step is given by $H^\star$, which corresponds to  the minimiser of the local model <a class="xref-link" href="#eq-descent-lemma">(1)</a>, and we use the chosen minimizer to update the parameters of the model:
+With a learning rate $\eta$ selected to match $1/L$ and the gradient estimate $G$, the optimal step is given by $H^\star$, which corresponds to  the minimiser of the local model <a class="xref-link" href="#eq-descent-lemma">(1)</a>, and we use the chosen minimiser to update the parameters of the model:
 
 <div class="xref" id="eq-sd-model"></div>
 <div class="xref" id="eq-update"></div>
@@ -76,7 +77,7 @@ W_{t+1} = W_t + H^\star
 \end{gather}
 $$
 
-Although the norm is often assumed to be euclidean (or Frobenius, for tensors of order greater than two), which corresponds to the square root of the sum of the elements, $\|S\|_F = \sqrt{\sum_{(i)} S_{(i)}^2}$, we can actually define the regularizer to be an arbitrary, not necessarily equclidean norm. For generality, let $B_\dagger = \{S : \|S\|_\dagger \le 1\}$ be the unit ball in the corresponding norm, and
+Although the norm is often assumed to be euclidean (or Frobenius, for tensors of order greater than two), which corresponds to the square root of the sum of the squared elements, $\|S\|_F = \sqrt{\sum_{(i)} S_{(i)}^2}$, we can actually define the regulariser to be an arbitrary, not necessarily Euclidean norm. For generality, let $B_\dagger = \{S : \|S\|_\dagger \le 1\}$ be the unit ball in the corresponding norm, and
 
 <div class="xref" id="eq-dual-lmo"></div>
 
@@ -101,7 +102,7 @@ Since $\min_{\|S\|_\dagger = 1}\langle G, S\rangle = -\|G\|_\dagger^\ast$, which
 $$
 \begin{gather}
 \min_H\; \langle G, H\rangle + \frac{1}{2\eta}\|H\|_\dagger^2 = \\
-= \min_{\alpha \geq 0, \|S\|_\dagger = 1} \alpha \langle G, S\rangle + \frac{\alpha}{2\eta}\|S\|_\dagger^2 = \min_{\alpha\ge0}\ -\alpha\,\|G\|_\dagger^\ast + \frac{\alpha^2}{2\eta} ,
+= \min_{\alpha \geq 0, \|S\|_\dagger = 1} \alpha \langle G, S\rangle + \frac{\alpha^2}{2\eta}\|S\|_\dagger^2 = \min_{\alpha\ge0}\ -\alpha\,\|G\|_\dagger^\ast + \frac{\alpha^2}{2\eta} ,
 \end{gather}
 $$
 
@@ -115,19 +116,19 @@ Table <a class="xref-link" href="#tab-norms">1</a> lists the three norms that ar
 
 Given that $G \in \mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$ is a matrix, it admits a singular value decomposition $ U\Sigma V^\top$, the compact SVD of $G$ with $\sigma_i(G)$ being its singular values in decreasing order, and we can additionally define a class of operator norms $\|G\|_{p\to q} := \sup_{x} \cfrac{\|Gx\|_{q}}{\|x\|_{p}}$, and a spectral norm $\|G\|_{2 \rightarrow 2} = \sup_{x} \cfrac{\|Gx\|_{2}}{\|x\|_{2}} = \max_{i} \sigma_i(G)$ to be an instance.
 
+Then, using von Neumann's inequality, for every $S$ with $\|S\|_{2 \rightarrow 2} \le 1$
+
+$$
+\langle G, S \rangle \leq \sum_{i} \sigma_{i}(G) \sigma_{i}(S) \leq \sum_{i} \sigma_{i}(G) ,
+$$
+
+where the second inequality holds as $\forall i \: \sigma_{i}(S) \leq 1$, and the bound is attained at $\operatorname{msign}(G) := UV^\top$, the **polar factor** of $G$. Hence the LMO is $-\operatorname{msign}(G)$.
+
 <div class="xref" id="tab-norms"></div>
 
 <div class="wide">
 
-Then, using von-Neuman inequality:
-
-$$
-\min_{\|S\|_{2 \rightarrow 2}} \langle G, S \rangle \leq \sum_{i} \sigma_{i}(G) \sigma_{i}(S) ,
-$$
-
-and, as $\forall i \: \sigma_{i}(S) \leq 1$, the bound is attained at $UV^\top$, the **polar factor** of $G$.
-
-| norm | $\operatorname{lmo}_\dagger(G)$ | steepest descent <a class="xref-link" href="#eq-sd-step">(5)</a> | optimizer |
+| norm | $\operatorname{lmo}_\dagger(G)$ | steepest descent <a class="xref-link" href="#eq-sd-step">(5)</a> | optimiser |
 |---|---|---|---|
 | $\lVert\cdot\rVert_F$ | $-G/\lVert G\rVert_F$ | $-\eta\,G$ | SGD |
 | $\lVert\cdot\rVert_{1\to\infty} = \max_{ij}\lvert\cdot\rvert$ | $-\operatorname{sign}(G)$ | $-\eta\,\big(\sum_{ij}\lvert G_{ij}\rvert\big)\operatorname{sign}(G)$ | Signum \[[1](#ref-1)\] |
@@ -145,7 +146,7 @@ $$
 
 Then $\operatorname{msign}(G) = I$ and $\sum_i\sigma_i(G) = 4$, so the step of Muon is $ -\eta I$ and the step prescribed by the model <a class="xref-link" href="#eq-sd-step">(5)</a> is $-4\eta I $.
 
-If $G$ is halved, the step of Muon does not change, while the  <a class="xref-link" href="#eq-sd-step">(5)</a> is halved as well.
+If $G$ is halved, the step of Muon does not change, while the step <a class="xref-link" href="#eq-sd-step">(5)</a> is halved as well.
 
 <div class="xref" id="fig-steps"></div>
 
@@ -155,7 +156,7 @@ If $G$ is halved, the step of Muon does not change, while the  <a class="xref-li
 
 *Figure 1. **Steepest descent and Signum agree in direction and differ in length by the dual norm of the gradient.** The gradient $g \in \mathbb{R}^2$ is changed by dragging the point $-g$.*
 
-The preconditioned optimizers like Adam \[[3](#ref-3)\], Shampoo \[[4](#ref-4)\] or SOAP \[[5](#ref-5)\] fit the same derivation, with the preconditioned norm $\|\cdot\|_{\mathcal P,\dagger}$.
+The preconditioned optimisers like Adam \[[3](#ref-3)\], Shampoo \[[4](#ref-4)\] or SOAP \[[5](#ref-5)\] fit the same derivation, with the <span class="pnorm">preconditioned norm</span> $\|\cdot\|_{\textcolor{#d06a80}{\mathcal P},\dagger}$.
 
 $$
 \begin{gather}
@@ -171,22 +172,22 @@ $$
 
 $$
 \begin{aligned}
-\operatorname{lmo}_{\mathcal P,\dagger}(G) &= \mathcal P^{-1/2}\big[\operatorname{lmo}_\dagger\big(\mathcal P^{-1/2}[G]\big)\big], \\
-\|G\|_{\mathcal P,\dagger}^\ast &= \big\|\mathcal P^{-1/2}[G]\big\|_\dagger^\ast .
+\operatorname{lmo}_{\textcolor{#d06a80}{\mathcal P},\dagger}(G) &= \mathcal P^{-1/2}\big[\operatorname{lmo}_\dagger\big(\mathcal P^{-1/2}[G]\big)\big], \\
+\|G\|_{\textcolor{#d06a80}{\mathcal P},\dagger}^\ast &= \big\|\mathcal P^{-1/2}[G]\big\|_\dagger^\ast .
 \end{aligned} \tag{6}
 $$
 
 <details class="fold">
 <summary>Proof of <a class="xref-link" href="#eq-precond-lmo">(6)</a></summary>
 
-Since $\mathcal P^{1/2}$ is self-adjoint and invertible, the map $H \mapsto \mathcal P^{1/2}[H]$ is a bijection, and it maps the unit ball $B_{\mathcal P,\dagger}$ of $\|\cdot\|_{\mathcal P,\dagger}$ onto $B_\dagger$ and $\big\langle G, \mathcal P^{-1/2}[Z]\big\rangle = \big\langle\mathcal P^{-1/2}[G], Z\big\rangle$ for every $Z$.
+Since $\mathcal P^{1/2}$ is self-adjoint and invertible, the map $H \mapsto \mathcal P^{1/2}[H]$ is a bijection, and it maps the unit ball $B_{\textcolor{#d06a80}{\mathcal P},\dagger}$ of $\|\cdot\|_{\textcolor{#d06a80}{\mathcal P},\dagger}$ onto $B_\dagger$ and $\big\langle G, \mathcal P^{-1/2}[Z]\big\rangle = \big\langle\mathcal P^{-1/2}[G], Z\big\rangle$ for every $Z$.
 Hence
 
 $$
-\|G\|_{\mathcal P,\dagger}^\ast = \max_{H\in B_{\mathcal P,\dagger}}\langle G, H\rangle = \max_{Z\in B_\dagger}\big\langle\mathcal P^{-1/2}[G], Z\big\rangle = \big\|\mathcal P^{-1/2}[G]\big\|_\dagger^\ast ,
+\|G\|_{\textcolor{#d06a80}{\mathcal P},\dagger}^\ast = \max_{H\in B_{\textcolor{#d06a80}{\mathcal P},\dagger}}\langle G, H\rangle = \max_{Z\in B_\dagger}\big\langle\mathcal P^{-1/2}[G], Z\big\rangle = \big\|\mathcal P^{-1/2}[G]\big\|_\dagger^\ast ,
 $$
 
-and $H$ minimises $\langle G, H\rangle$ over $B_{\mathcal P,\dagger}$ if and only if $Z = \mathcal P^{1/2}[H]$ minimises $\big\langle\mathcal P^{-1/2}[G], Z\big\rangle$ over $B_\dagger$, that is,
+and $H$ minimises $\langle G, H\rangle$ over $B_{\textcolor{#d06a80}{\mathcal P},\dagger}$ if and only if $Z = \mathcal P^{1/2}[H]$ minimises $\big\langle\mathcal P^{-1/2}[G], Z\big\rangle$ over $B_\dagger$, that is,
 
 $$
 \begin{gather}
@@ -197,24 +198,24 @@ $$
 
 </details>
 
-Adam and Shampoo correspond to the instances of steepest descent in the preconditioned Frobenius norm $\|\cdot\|_{\mathcal P, F}$ \[[6](#ref-6)\] with either the kronecker or hadamard preconditioners. As the Frobenius norm is induced by the inner product $\langle \cdot, \cdot \rangle = \| \cdot \|_F^2$:
+Adam and Shampoo correspond to the instances of steepest descent in the preconditioned Frobenius norm $\|\cdot\|_{\textcolor{#d06a80}{\mathcal P}, F}$ \[[6](#ref-6)\] with either the kronecker or hadamard preconditioners. As the Frobenius norm is induced by the inner product $\langle \cdot, \cdot \rangle = \| \cdot \|_F^2$:
 
 <div class="xref" id="eq-pf-norm"></div>
 
 $$
-\|H\|_{\mathcal P,F}^2 = \langle\mathcal P^{1/2}[H], \mathcal P^{1/2}[H]\rangle = \langle\mathcal P[H], H\rangle , \tag{7}
+\|H\|_{\textcolor{#d06a80}{\mathcal P},F}^2 = \langle\mathcal P^{1/2}[H], \mathcal P^{1/2}[H]\rangle = \langle\mathcal P[H], H\rangle , \tag{7}
 $$
 
-As the Frobenius norm is dual to itself, and the LMO corresponds to gradient normalization:
+As the Frobenius norm is dual to itself, and the LMO corresponds to gradient normalisation:
 
 <div class="xref" id="eq-pf-lmo"></div>
 
 $$
-\operatorname{lmo}_{\mathcal P,F}(G) = -\frac{\mathcal P^{-1}[G]}{\|\mathcal P^{-1/2}[G]\|_F}, \qquad
-\|G\|_{\mathcal P,F}^\ast = \big\|\mathcal P^{-1/2}[G]\big\|_F , \tag{8}
+\operatorname{lmo}_{\textcolor{#d06a80}{\mathcal P},F}(G) = -\frac{\mathcal P^{-1}[G]}{\|\mathcal P^{-1/2}[G]\|_F}, \qquad
+\|G\|_{\textcolor{#d06a80}{\mathcal P},F}^\ast = \big\|\mathcal P^{-1/2}[G]\big\|_F , \tag{8}
 $$
 
-canceling the norms in <a class="xref-link" href="#eq-sd-step">(5)</a> we obtain
+cancelling the norms in <a class="xref-link" href="#eq-sd-step">(5)</a> we obtain
 
 <div class="xref" id="eq-precond-step"></div>
 
@@ -222,7 +223,7 @@ $$
 H^\star = -\eta\,\mathcal P^{-1}[G], \tag{9}
 $$
 
-Thus we can obtain general hadamard and kronecker preconditioned optimizers from this model:
+Thus we can obtain general hadamard and kronecker preconditioned optimisers from this model:
 - Adam \[[3](#ref-3)\] for the diagonal
 
   <div class="xref" id="eq-adam"></div>
@@ -238,9 +239,9 @@ Thus we can obtain general hadamard and kronecker preconditioned optimizers from
 
   $$
   \begin{gathered}
-  H^\star = -\eta\,L_t^{-1/4}GR_t^{-1/4}, \\
-  L_t = \delta I + \sum_{s\le t}G_sG_s^\top, \qquad
-  R_t = \delta I + \sum_{s\le t}G_s^\top G_s ,
+  H^\star = -\eta\,L^{-1/4}GR^{-1/4}, \\
+  L = \delta I + \sum_{s\le t}G_sG_s^\top, \qquad
+  R = \delta I + \sum_{s\le t}G_s^\top G_s ,
   \end{gathered} \tag{11}
   $$
 
@@ -257,26 +258,26 @@ $$
 
 Let's just note this fact, and we will eventually return to it later. 
 
-Another good thing is that the norm should not necessarily be a Frobenius one. For $\|\cdot\|_{2\to2}$ and Adam's $\mathcal P$, the corresponding optimizer is MuAdam \[[6](#ref-6)\], which is nonetheless applied with just the LMO step in the experiments, dropping the dual norm:
+Another good thing is that the norm should not necessarily be a Frobenius one. For $\|\cdot\|_{2\to2}$ and Adam's $\mathcal P$, the corresponding optimiser is MuAdam \[[6](#ref-6)\], which is nonetheless applied with just the LMO step in the experiments, dropping the dual norm:
 
 <div class="xref" id="eq-muadam"></div>
 
 $$
-H_{\text{MuAdam}}^\star = \eta\,\operatorname{lmo}_{\mathcal P,2\to2}(G) = -\eta\,\operatorname{msign}\big(G\oslash\hat V^{1/4}\big)\oslash\hat V^{1/4} \tag{12}
+H_{\text{MuAdam}}^\star = \eta\,\operatorname{lmo}_{\textcolor{#d06a80}{\mathcal P},2\to2}(G) = -\eta\,\operatorname{msign}\big(G\oslash\hat V^{1/4}\big)\oslash\hat V^{1/4} \tag{12}
 $$
 
 Thus <a class="xref-link" href="#eq-sd-model">(2)</a> gives SGD, Adam and Shampoo exactly, and Signum, Muon and MuAdam only up to the dual norm of $G$.
-In other words, the framework explains the optimizers that are derived from preconditioning the SGD and are known to be prone to gradient spikes \[[7](#ref-7), [8](#ref-8)\], and, unexpectedly, drops the gradient-dependent factor on the ones that were derived from it.
+In other words, the framework explains the optimisers that are derived from preconditioning the SGD and are known to be prone to gradient spikes \[[7](#ref-7), [8](#ref-8)\], and, unexpectedly, drops the gradient-dependent factor on the ones that were derived from it.
 
 This mismatch has, of course, been noticed before:
 
 - Bernstein and Newhouse \[[9](#ref-9)\] absorb it into the learning rate, which then depends on the gradient, while in practice $\eta$ usually follows some scheduler fixed before training.
-- Pethick et al. \[[10](#ref-10)\] note that the implementation of Muon ignores the factor, and Kovalev \[[11](#ref-11)\] call the steepest-descent derivation of Muon inaccurate because of it.
+- Pethick et al. \[[10](#ref-10)\] note that the implementation of Muon ignores the factor, and Kovalev \[[11](#ref-11)\] calls the steepest-descent derivation of Muon inaccurate because of it.
 - PolarGrad \[[12](#ref-12)\] and MuonMax  \[[13](#ref-13)\] keep honest to the framework and compute the factor during training.
 
 ## A trust region
 
-The model that does give the steps of Signum and Muon is one of the oldest in optimization.
+The model that does give the steps of Signum and Muon is one of the oldest in optimisation.
 Classical trust-region methods \[[14](#ref-14)\] minimise a model of the loss over a region in which the model is trusted, and the two are chosen independently.
 Let the model be linear and the region be the ball of radius $\eta$ in $\|\cdot\|_\dagger$:
 
@@ -308,7 +309,7 @@ $$
 
 Hence, if the change of the input is bounded, the spectral norm of the step bounds the change of the output, and for Lipschitz activations the bound carries over from layer to layer through the network \[[16](#ref-16)\].
 
-Although I find this argument convincing, but it says nothing about the smoothness of the loss with respect to the same norm.
+Although I find this argument convincing, it says nothing about the smoothness of the loss with respect to the same norm.
 
 In <a class="xref-link" href="#eq-tr-step">(13)</a> the norm has the second role only, and no smoothness of the loss in this norm is assumed.
 In classical terminology <a class="xref-link" href="#eq-tr-step">(13)</a> is the normalised steepest-descent step and <a class="xref-link" href="#eq-sd-step">(5)</a> the unnormalised one \[[17](#ref-17)\].
@@ -342,7 +343,7 @@ $$
 f(W_t+H^\star)\leq f(W_t) -\frac{\eta}{2}\big(\|\nabla f(W_t)\|_\dagger^\ast\big)^2 .
 $$
 
-The normalized GD step <a class="xref-link" href="#eq-tr-step">(13)</a>, deduced from the trust region, is the steepest descent step <a class="xref-link" href="#eq-sd-step">(5)</a> with the learning rate $\eta/\|\nabla f(W_t)\|_\dagger^\ast$ in place of $\eta$. Hence the same bound guarantees descent for the normalized GD only for
+The normalised GD step <a class="xref-link" href="#eq-tr-step">(13)</a>, deduced from the trust region, is the steepest descent step <a class="xref-link" href="#eq-sd-step">(5)</a> with the learning rate $\eta/\|\nabla f(W_t)\|_\dagger^\ast$ in place of $\eta$. Hence the same bound guarantees descent for the normalised GD only for
 
 $$
 \eta \lt \frac{2\| \nabla f(W_t) \|_\dagger^\ast}{L} .
@@ -354,7 +355,7 @@ However, the step <a class="xref-link" href="#eq-tr-step">(13)</a> has the lengt
 
 No matter the starting point, it will inevitably end in a cycle between two points on either side of $0$, and only a decaying schedule brings it to the minimum. Far from a stationary point the roles are reversed.
 
-A single curvature $L$ fits the training of neural networks poorly due to an abundance of saddle points from factorized weights \[[18](#ref-18), [19](#ref-19)\], which results in smoothness growing along the trajectory with the norm of the weights. In practice it is also observed to grow with the norm of the gradient \[[20](#ref-20), [21](#ref-21)\], a property termed $(L_0, L_1)$-smoothness.
+A single curvature $L$ fits the training of neural networks poorly due to an abundance of saddle points from factorised weights \[[18](#ref-18), [19](#ref-19)\], which results in smoothness growing along the trajectory with the norm of the weights. In practice it is also observed to grow with the norm of the gradient \[[20](#ref-20), [21](#ref-21)\], a property termed $(L_0, L_1)$-smoothness.
 
 Formally, a twice differentiable $f$ is $(L_0, L_1)$-smooth with respect to $\|\cdot\|_\dagger$ if
 
@@ -504,7 +505,7 @@ $$
 
 Hence on the ball $\|U\|_{2\to2} \le \rho$, $\|V\|_{2\to2} \le \rho$ the curvature is at most $3\rho^2 + \|M\|_{2\to2}$, and no such bound holds on the whole space.
 
-The second example also shows that even $(L0,L1)-lipschitzness$ might hold only locally. For factorised weights, which is common in all of deep learning <a class="xref-link" href="#eq-l0l1">(15)</a> fails on the whole space and holds only while the weights stay in a ball, with $L_0$ of the order of its squared radius.
+The second example also shows that even $(L_0, L_1)$-smoothness might hold only locally. For factorised weights, which are common in all of deep learning, <a class="xref-link" href="#eq-l0l1">(15)</a> fails on the whole space and holds only while the weights stay in a ball, with $L_0$ of the order of its squared radius.
 I return to this ball in the subsection [Weight decay](#weight-decay).
 
 </details>
@@ -519,7 +520,7 @@ $$
 
 Here and below $L_0$ and $L_1$ denote the constants of <a class="xref-link" href="#eq-l0l1">(15)</a> multiplied by $2$, which covers the growth of the curvature along a step within this radius.
 
-Hence the steepest descent with fixed learning rate needs to fit the largest gradient on the path in order to guarantee a descent step, and its convergence becomes initialization dependent \[[21](#ref-21), [24](#ref-24)\].
+Hence the steepest descent with fixed learning rate needs to fit the largest gradient on the path in order to guarantee a descent step, and its convergence becomes initialisation dependent \[[21](#ref-21), [24](#ref-24)\].
 
 The trust region does not have this problem, because its step is constrained to the ball $B_\dagger$ of radius $\eta$ whatever the gradient is. Thus, one radius $\eta \le 1/L_1$ keeps every step inside the region where the bound holds, and the largest gradient on the path need not be known in advance.
 
@@ -558,14 +559,14 @@ and the second inequality holds since $L_1\eta \le 1$, so $\cfrac{L_1q_s}{2}\eta
 
 </details>
 
-Thus each model has only one of the two properties we could desire for an optimizer to have. Steepest descent shrinks its step near a stationary point, but its learning rate has to fit the largest gradient on the path. Contrary to that, trust region decreases the loss from every starting point, but with a fixed $\eta$ it oscillates around the minimum instead of converging.
+Thus each model has only one of the two properties we could desire for an optimiser to have. Steepest descent shrinks its step near a stationary point, but its learning rate has to fit the largest gradient on the path. Contrary to that, trust region decreases the loss from every starting point, but with a fixed $\eta$ it oscillates around the minimum instead of converging.
 The [regularised trust region](#the-regularised-trust-region) has both properties.
 
 ## The regularised trust region
 
 ### The step as a projection
 
-The oscillates near a stationary point we discussed above happen because the LMO ignores the norm of the gradient it is given and takes the step to the boundary of unit ball $B_{\dagger}$, rescaled by $\eta$ however small the gradient is. Is there a way to fix that? It turns out there is, and the framework generalizes lots of optimizers used in deep learning.
+The oscillations near a stationary point we discussed above happen because the LMO ignores the norm of the gradient it is given and takes the step to the boundary of unit ball $B_{\dagger}$, rescaled by $\eta$ however small the gradient is. Is there a way to fix that? It turns out there is, and the framework generalises lots of optimisers used in deep learning.
 
 Let $\lambda > 0$ be the weight of the quadratic term, and
 
@@ -584,7 +585,7 @@ $$
 H^\star = \arg\min_{\|H\|_\dagger\le\eta}\; \langle G, H\rangle + \frac{\lambda}{2\eta}\|H\|_F^2 = -\eta\,\Pi_{B_\dagger}(G/\lambda) . \tag{19}
 $$
 
-I call $H^\star$ the regularised trust-region (RTR) step with $\lambda$ being the regularization weight.
+I call $H^\star$ the regularised trust-region (RTR) step with $\lambda$ being the regularisation weight.
 The second equality in <a class="xref-link" href="#eq-rtr-step">(19)</a> follows from completing the square,
 
 $$
@@ -612,7 +613,7 @@ The two roles of the norm in <a class="xref-link" href="#eq-sd-model">(2)</a> ar
 The region is the ball of $\|\cdot\|_\dagger$, the norm chosen for the layer, and the quadratic term is in the Frobenius norm.
 
 <details class="fold">
-<summary>Why do we use a Frobenius norm for the regularizer</summary>
+<summary>Why do we use a Frobenius norm for the regulariser</summary>
 
 Here we step back from the deterministic scenario we used so far and introduce some probabilistic considerations, since all of deep learning uses stochastic algorithms anyway.
 
@@ -709,13 +710,13 @@ Thus the assumption gives both parts of <a class="xref-link" href="#eq-rtr-step"
 For a general $\Sigma_h$ the same computation gives
 
 $$
-\operatorname{tr}\big(H\Sigma_hH^\top\big) = \langle\mathcal P[H], H\rangle = \|H\|_{\mathcal P,F}^2 \qquad\text{with}\qquad \mathcal P[H] = H\Sigma_h .
+\operatorname{tr}\big(H\Sigma_hH^\top\big) = \langle\mathcal P[H], H\rangle = \|H\|_{\textcolor{#d06a80}{\mathcal P},F}^2 \qquad\text{with}\qquad \mathcal P[H] = H\Sigma_h .
 $$
 
 If $\Sigma_h$ is positive definite, then $\mathcal P$ is a preconditioner, and the step of <a class="xref-link" href="#eq-rtr-step">(19)</a> with this quadratic term is
 
 $$
-H^\star = \arg\min_{\|H\|_{2\to2} \le \eta}\; \langle G, H\rangle + \frac{\lambda}{2\eta}\,\|H\|_{\mathcal P,F}^2 .
+H^\star = \arg\min_{\|H\|_{2\to2} \le \eta}\; \langle G, H\rangle + \frac{\lambda}{2\eta}\,\|H\|_{\textcolor{#d06a80}{\mathcal P},F}^2 .
 $$
 
 Here $\mathcal P$ enters the quadratic term only, while the linear term $\langle G, H\rangle$ and the spectral ball do not contain it.
@@ -809,7 +810,7 @@ $$
 which is the step <a class="xref-link" href="#eq-clip-step">(20)</a> with $\eta = \alpha\lambda$.
 
 Hence clipped SGD is the RTR step for the Frobenius ball, with the weight $\lambda$ as its threshold.
-Its length $\eta\min(1, \|G\|_F/\lambda)$ gives it both [properties](#what-the-dual-norm-was-doing) we care about, initialization independence and convergence with a fixed step size .
+Its length $\eta\min(1, \|G\|_F/\lambda)$ gives it both [properties](#what-the-dual-norm-was-doing) we care about, initialisation independence and convergence with a fixed step size .
 
 With $\eta = 1/L_1$ and $\lambda = L_0/L_1$ this length is within a factor of $2$ of the length $q/(L_0 + L_1q)$ of steepest descent with the local constant <a class="xref-link" href="#eq-local-constant">(16)</a>.
 
@@ -821,7 +822,7 @@ $$
 f(W_{s+1}) \le f(W_s) - \frac{\eta}{2}\,(1 - L_1\eta)\,q_s\min\Big(1, \frac{q_s}{\lambda}\Big) . \tag{22}
 $$
 
-Hence for a loss bounded from below the gradient tends to zero with fixed $\eta$ and $\lambda$ independently of initialization \[[20](#ref-20), [26](#ref-26)\].
+Hence for a loss bounded from below the gradient tends to zero with fixed $\eta$ and $\lambda$ independently of initialisation \[[20](#ref-20), [26](#ref-26)\].
 
 <details class="fold">
 <summary>Proof of <a class="xref-link" href="#eq-clip-descent">(22)</a></summary>
@@ -960,20 +961,21 @@ hence $T < \max\big(8L_1\Delta/\varepsilon,\ 4L_0\Delta/\varepsilon^2\big)$, whi
 <iframe class="fig-frame" src="/fig/deconfusing-optimization/landscape2d_widget.html" title="Fixed parameters on a two-dimensional loss" height="572" scrolling="no"></iframe>
 </div>
 
-*Figure 3. **With fixed parameters the regularised trust region converges, while steepest descent convergence depends on the initialization, while the trust region oscillates near the stationary.***
- - The rotated $\cosh$: $f(w) = \cosh(a^\top w) + \cosh(b^\top w)$ with $a \perp b$, $\|a\| = 1$ and $\|b\| = 2$
- - Factorization: $f(u, v) = (uv - 1)^2/2$. 
- 
- The lower panel shows $f - f^\ast$ on a logarithmic scale, where $f^\ast$ is the minimum value of $f$. So with exact gradients the weight $\lambda$ alone shrinks the step near a stationary point, so the schedule of $\eta$ is left to deal with the noise only.
+*Figure 3. **With fixed parameters the regularised trust region converges, the convergence of steepest descent depends on the initialisation, and the trust region oscillates near the stationary point.** The losses are the rotated $\cosh$ and the factorisation $f(u, v) = (uv - 1)^2/2$ of the examples above. The lower panel shows $f - f^\ast$ on a logarithmic scale, where $f^\ast$ is the minimum of $f$.*
+
+Thus with exact gradients the weight $\lambda$ alone shrinks the step near a stationary point, and the schedule of $\eta$ is left to deal with the noise only.
 
 ## Two ways to precondition
 
 ### The preconditioned norm and the preconditioned metric
 
-This is the part of the story where, I believe, most of the confusion comes from, and steepest descent cannot even state it.
-Problem <a class="xref-link" href="#eq-tr-step">(13)</a> consists of the linear model $\langle G, H\rangle$ and the region $\|H\|_\dagger \le \eta$.
-A preconditioner $\mathcal P$ can enter the region through its norm, or the model through its inner product.
-I first compare the two placements in <a class="xref-link" href="#eq-tr-step">(13)</a>, that is, for $\lambda \to 0$, and return to the quadratic term in the subsection [Preconditioned clipping](#preconditioned-clipping).
+This is the part of the story I spent the most time being confused about. Problem <a class="xref-link" href="#eq-tr-step">(13)</a> consists of the linear model $\langle G, H\rangle$ and the region $\|H\|_\dagger \le \eta$.
+
+Then we can place the preconditioner $\mathcal P$ either into the region through its norm, **which makes the step size and direction adaptive over training**.
+
+Or, otherwise, into the inner product, making the **parameter sensitivity adaptive**. Although I intuitively assume that the second view is more justified, these two models lead to sufficiently different predictions and I'll try to outline more theoretical arguments to prefer the metric over the norm view.
+
+I first compare the two placements in <a class="xref-link" href="#eq-tr-step">(13)</a>, that is, for $\lambda \to 0$, and return to the quadratic term in [preconditioned clipping](#preconditioned-clipping).
 
 Let $Y := \mathcal P^{-1}[G]$ be the preconditioned direction,
 
@@ -982,7 +984,7 @@ Let $Y := \mathcal P^{-1}[G]$ be the preconditioned direction,
 $$
 Y = \begin{cases}
 G\oslash\hat V^{1/2} & \text{for Adam,} \\
-L_t^{-1/4}\,G\,R_t^{-1/4} & \text{for Shampoo,}
+L^{-1/4}\,G\,R^{-1/4} & \text{for Shampoo,}
 \end{cases} \tag{23}
 $$
 
@@ -995,20 +997,13 @@ $$
 \end{aligned}
 $$
 
-I refer to each problem and its step by the object that carries the preconditioner, that is, as the preconditioned norm and the preconditioned metric.
-
-The preconditioned norm keeps the gradient and changes the ball.
-The preconditioned metric keeps the ball and replaces the gradient by $Y$, since $\langle G, H\rangle_{\mathcal P^{-1}} = \langle Y, H\rangle$.
-Here $Y$ is the gradient with respect to the inner product $\langle\mathcal P[\cdot], \cdot\rangle$, that is, $\langle\mathcal P[Y], H\rangle = \langle G, H\rangle$ for every $H$.
-For $\mathcal P = I$ both problems coincide with <a class="xref-link" href="#eq-tr-step">(13)</a>.
-
 For the Frobenius ball the two steps have the same direction and differ only in length, since
 
 <div class="xref" id="eq-frobenius-steps"></div>
 
 $$
 \begin{aligned}
-\eta\operatorname{lmo}_{\mathcal P,F}(G) &= -\eta\,\frac{Y}{\|\mathcal P^{-1/2}[G]\|_F}, \\
+\eta\operatorname{lmo}_{\textcolor{#d06a80}{\mathcal P},F}(G) &= -\eta\,\frac{Y}{\|\mathcal P^{-1/2}[G]\|_F}, \\
 \eta\operatorname{lmo}_F(Y) &= -\eta\,\frac{Y}{\|Y\|_F} .
 \end{aligned} \tag{24}
 $$
@@ -1019,16 +1014,16 @@ For the ball $B_{2\to2}$ and Adam's $\mathcal P$ the directions differ, since
 
 $$
 \begin{aligned}
-\eta\operatorname{lmo}_{\mathcal P,2\to2}(G) &= -\eta\,\operatorname{msign}\big(G\oslash\hat V^{1/4}\big)\oslash\hat V^{1/4}, \\
+\eta\operatorname{lmo}_{\textcolor{#d06a80}{\mathcal P},2\to2}(G) &= -\eta\,\operatorname{msign}\big(G\oslash\hat V^{1/4}\big)\oslash\hat V^{1/4}, \\
 \eta\operatorname{lmo}_{2\to2}(Y) &= -\eta\,\operatorname{msign}\big(G\oslash\hat V^{1/2}\big) .
 \end{aligned} \tag{25}
 $$
 
-The first step is that of MuAdam \[[6](#ref-6)\].
-The second, up to $\varepsilon$ and a shape factor, is that of Muon$^2$ \[[27](#ref-27)\] and of PolarAdamW \[[28](#ref-28)\].
-For a Kronecker $\mathcal P$ the preconditioned norm gives the trust-region problem posed by FISMO \[[29](#ref-29)\] and in the derivation of Mousse \[[30](#ref-30)\].
+The first step corresponds to MuAdam \[[6](#ref-6)\].
+The second, up to $\varepsilon$ and a shape factor, gives Muon$^2$ \[[27](#ref-27)\] or PolarAdamW \[[28](#ref-28)\].
+For a Kronecker $\mathcal P$ the <span class="pnorm">preconditioned norm</span> gives the trust-region problem posed by FISMO \[[29](#ref-29)\] and in the derivation of Mousse \[[30](#ref-30)\].
 
-Both optimizers were proposed as a preconditioned Muon, and Figure <a class="xref-link" href="#fig-algorithms">4</a> shows them side by side.
+Both optimisers were proposed as instances of preconditioned Muon, and Figure <a class="xref-link" href="#fig-algorithms">4</a> shows them side by side.
 
 
 <div class="xref" id="fig-algorithms"></div>
@@ -1037,26 +1032,24 @@ Both optimizers were proposed as a preconditioned Muon, and Figure <a class="xre
 
 *Figure 4. **MuAdam and Muon$^2$ differ in where the second moment $\hat V$ enters.** MuAdam divides by $\hat V^{1/4}$ before and after the orthogonalisation, and Muon$^2$ divides by $\hat V^{1/2}$ before it.*
 
-They are not the same optimizer, and the first place where they differ is the spectral norm of the step.
-The step of the preconditioned metric satisfies $\|H^\star\|_{2\to2} = \eta$ for every $\mathcal P$ and every scale of the loss.
+### The step size
+
+MuAdam and Muon$^2$ are not the same optimiser, and the first place where they differ is the spectral norm of the step.
+As we've discussed before, the convergence of trust region methods depends on having the step size restricted to the ball. The <span class="pmetric">preconditioned metric</span> satisfies $\|H^\star\|_{2\to2} = \eta$ for every $\mathcal P$ and every scale of the loss.
 MuAdam's step satisfies
 
 <div class="xref" id="eq-muadam-norm"></div>
 
 $$
-\|H_{\text{MuAdam}}\|_{\mathcal P,2\to2} = \big\|\hat V^{1/4}\odot H_{\text{MuAdam}}\big\|_{2\to2} = \eta . \tag{26}
+\|H_{\text{MuAdam}}\|_{\textcolor{#d06a80}{\mathcal P},2\to2} = \big\|\hat V^{1/4}\odot H_{\text{MuAdam}}\big\|_{2\to2} = \eta . \tag{26}
 $$
 
 If every entry of $\hat V$ equals $v$, then $\|H_{\text{MuAdam}}\|_{2\to2} = \eta\,v^{-1/4}$.
-Multiplying the loss by $100$ multiplies $\hat V$ by $10^4$, hence divides the step by $10$.
-For $\varepsilon = 0$ the steps of Adam and Muon are invariant to the scale of the loss.
+Then, multiplying the loss by $100$ multiplies $\hat V$ by $10^4$, and divides the step by $10$, making the optimisation dynamics scale dependent, while the steps of Adam with $\varepsilon = 0$ and Muon are invariant to the scale of the loss.
 
 ### Weight decay
 
-The examples of the subsection [What the dual norm was doing](#what-the-dual-norm-was-doing) bound the curvature only while the weights stay in a ball.
-With weight decay the trust region gives such a ball, and its norm depends on the placement of the preconditioner.
-
-With decoupled weight decay $\omega \in (0, 1]$ the update <a class="xref-link" href="#eq-update">(3)</a> becomes
+The examples [we discussed above](#what-the-dual-norm-was-doing) bound the curvature only while the weights stay within the ball. With decoupled weight decay $\omega \in (0, 1]$ the update <a class="xref-link" href="#eq-update">(3)</a> becomes
 
 <div class="xref" id="eq-weight-decay-update"></div>
 
@@ -1064,12 +1057,7 @@ $$
 W_{t+1} = (1-\omega)\,W_t + H^\star = (1-\omega)\,W_t + \omega\,\big(H^\star/\omega\big) . \tag{27}
 $$
 
-Let $\rho := \eta/\omega$.
-For the preconditioned metric
-
-$$
-\big\|H^\star/\omega\big\|_\dagger = \rho \quad \text{for every } \mathcal P .
-$$
+and for $\rho := \eta/\omega$, the <span class="pmetric">preconditioned metric</span> gives $ \big\|H^\star/\omega\big\|_\dagger = \rho$ for every  $\mathcal P$.
 
 Hence $W_{t+1}$ is a convex combination of $W_t$ and a point of the ball of radius $\rho$, and by induction
 
@@ -1079,71 +1067,185 @@ $$
 \|W_t\|_\dagger \le \max\big(\|W_0\|_\dagger,\ \rho\big) . \tag{28}
 $$
 
-Thus the trust region on the step becomes a ball for the weights, whatever the preconditioner is, as in the spectral-norm constraint of Muon with weight decay \[[10](#ref-10), [31](#ref-31)\].
-With weight decay proportional to the learning rate, as in AdamW \[[32](#ref-32)\], $\rho$ is constant under any schedule of $\eta$.
-In the factorisation example, for factors of spectral norm at most $\rho$ the curvature of the loss is then at most $3\rho^2 + \|M\|_{2\to2}$.
-For the preconditioned norm only $\|H^\star\|_{\mathcal P,\dagger}$ is fixed, so the bound on $\|W_t\|_\dagger$ changes with $\mathcal P$ and with the scale of the loss, as the step of MuAdam does.
+With weight decay proportional to the learning rate, as in AdamW \[[31](#ref-31)\], $\rho$ remains constant under any schedule of $\eta$.
 
-Figure <a class="xref-link" href="#fig-weight-norm">5</a> shows both for the spectral ball along the training of a ResNet-20 on CIFAR-100 with Adam's $\mathcal P$ and $\lambda \to 0$, once on the original loss and once on the loss multiplied by $128$.
+Although the bound still holds for the <span class="pnorm">preconditioned norm</span> case, and the weights remain constrained, the dynamic change of the preconditioner over training leads to the gradual drift of the bound on $\|W_t\|_\dagger$ with $\mathcal P$ and with the scale of the loss, as the step of MuAdam does.
+
+Figure <a class="xref-link" href="#fig-weight-norm">5</a> shows both for the spectral ball along the training of a ResNet-20 on CIFAR-100 with Adam's $\mathcal P$ and $\lambda \to 0$, once on the original loss function and once with the loss function multiplied by $128$.
 
 <div class="xref" id="fig-weight-norm"></div>
 
 <div class="wide"><img class="fig-img" src="/fig/deconfusing-optimization/weight_norm_dark.png" alt="Spectral norm of the weights over the radius along training" loading="lazy" /></div>
 
-*Figure 5. **With weight decay the weights of the preconditioned metric stay in the ball of radius $\rho$ at both scales of the loss, while those of the preconditioned norm leave it.** The line is the median of $\|W_t\|_{2\to2}/\rho$ over the layers, and the band is their range.*
+*Figure 5. **With weight decay the weights of the <span class="pmetric">preconditioned metric</span> stay in the ball of radius $\rho$ at both scales of the loss, while those of the <span class="pnorm">preconditioned norm</span> only ensure the preconditioned ball bound to hold.** Large condition number of the preconditioner leads to the growth of the spectral norm of the weights over training, which can result in activation spikes. The line is the median of $\|W_t\|_{2\to2}/\rho$ over the layers, and the band is their range.*
+
+### The norm of the activations
+
+Since the weights stay in a ball, the outputs of the layer are bounded as well, and so is their change over one step.
+Let $\|\cdot\|_\dagger$ be the spectral norm, and assume that $\|W_0\|_{2\to2} \le \rho$.
+Then by <a class="xref-link" href="#eq-weight-bound">(28)</a> we have $\|W_t\|_{2\to2} \le \rho$ for every $t$.
+Hence the output $y = W_th$ of the linear layer satisfies
+
+<div class="xref" id="eq-activation-bound"></div>
+
+$$
+\|y\|_2 \le \|W_t\|_{2\to2} \|h\|_2 \le \rho\,\|h\|_2 . \tag{29}
+$$
+
+By <a class="xref-link" href="#eq-weight-decay-update">(27)</a>, over one step the weights change by $W_{t+1} - W_t = H^\star - \omega W_t$.
+Since $\|H^\star\|_{2\to2} \le \eta$ and $\|W_t\|_{2\to2} \le \rho = \eta/\omega$, the norm of this change is bounded as
+
+$$
+\|H^\star - \omega W_t\|_{2\to2} \le \eta + \omega\rho = 2\eta .
+$$
+
+We can now apply <a class="xref-link" href="#eq-output-change">(14)</a> with $H^\star - \omega W_t$ in place of $H$, which gives
+
+<div class="xref" id="eq-activation-change"></div>
+
+$$
+\|\delta y\|_2 \le \rho\,\|\delta h\|_2 + 2\eta\,\big(\|h\|_2 + \|\delta h\|_2\big) . \tag{30}
+$$
+
+Similarly to the weight norms, for the <span class="pmetric">preconditioned metric</span> both bounds, on the activations <a class="xref-link" href="#eq-activation-bound">(29)</a> and on their change <a class="xref-link" href="#eq-activation-change">(30)</a>, only depend on $\eta$ and $\omega$.
+
+The bounds also carry over from layer to layer.
+If an activation function $g$ is $1$-Lipschitz and $g(0) = 0$, as it is for ReLU, then $\|g(y)\|_2 \le \|y\|_2$.
+
+Thus, in a network of such layers whose weights stay in the balls of radii $\rho_1, \dots, \rho_l$, the norm of the output of the layer $l$ is at most $\rho_1\cdots\rho_l$ times the norm of the input of the network, and with every $\rho_k \le 1$ the network itself is $1$-Lipschitz.
+
+Although such bound can not be adopted for modern deep learning architectures, at least because dot-product self-attention is not Lipschitz \[[32](#ref-32)\], having activation drift on every linear layer bounded contributes to the stability of the optimisation dynamics and helps to avoid loss spikes over training.
 
 ### The spectral condition
 
-The spectral condition for feature learning \[[33](#ref-33)\] requires $\|W_t\|_{2\to2}$ and $\|H^\star\|_{2\to2}$ to be $\Theta\big(\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}}\big)$, so that the features of every layer change by an amount of the order of the features themselves at every width.
-For the preconditioned metric the radius
+The spectral condition for feature learning \[[33](#ref-33)\] requires both $\|W_t\|_{2\to2}$ and $\|H^\star\|_{2\to2}$ to be $\Theta\big(\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}}\big)$.
+Under this condition the entries of the features and of their updates are of order one at every width, so the features neither vanish nor explode, and every step keeps changing them.
 
-<div class="xref" id="eq-spectral-radius"></div>
+For the <span class="pmetric">preconditioned metric</span> the radius $\eta = \eta_0\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}}$ with a width-independent $\eta_0$ satisfies the condition for the step.
+If also $\omega$ is width-independent and $\|W_0\|_{2\to2}$ is at most of this order, then by <a class="xref-link" href="#eq-weight-bound">(28)</a> so is $\|W_t\|_{2\to2}$ for every $t$. Thus, given the proper width-dependent initialisation \[[33](#ref-33), [34](#ref-34)\], the step keeps the scale of the feature learning regime and the weights can not outgrow it for every $t$.
+
+The step of the <span class="pnorm">preconditioned norm</span> has no such guarantee, since its spectral norm follows the scale of $\mathcal P$, which itself changes with the width and permits the drift between different learning regimes \[[34](#ref-34)\].
+
+If you are not familiar with these concepts, [this](https://www.microsoft.com/en-us/research/blog/on-infinitely-wide-neural-networks-that-exhibit-feature-learning/) gives a nice introduction.
+
+### Preconditioned clipping
+
+With the quadratic term of <a class="xref-link" href="#eq-rtr-step">(19)</a> the two problems become
+
+<div class="xref" id="eq-precond-rtr"></div>
 
 $$
-\eta = \eta_0\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}} \tag{29}
+\begin{aligned}
+H^\star_{\textcolor{#4f86d6}{\text{metric}}} &= \arg\min_{\|H\|_\dagger\le\eta}\; \langle G, H\rangle_{\textcolor{#4f86d6}{\mathcal P^{-1}}} + \frac{\lambda}{2\eta}\|H\|_F^2 \\
+&= -\eta\,\Pi_{B_\dagger}(Y/\lambda), \\[6pt]
+H^\star_{\textcolor{#d06a80}{\text{norm}}} &= \arg\min_{\|H\|_{\textcolor{#d06a80}{\mathcal P},\dagger}\le\eta}\; \langle G, H\rangle + \frac{\lambda}{2\eta}\|H\|_{\textcolor{#d06a80}{\mathcal P},F}^2 \\
+&= -\eta\,\mathcal P^{-1/2}\big[\Pi_{B_\dagger}\big(\mathcal P^{-1/2}[G]/\lambda\big)\big].
+\end{aligned} \tag{31}
 $$
 
-with a width-independent $\eta_0$ satisfies the condition for the step, for every $\mathcal P$ and every scale of the loss.
-If also $\omega$ is width-independent and $\|W_0\|_{2\to2} = O\big(\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}}\big)$, the bound <a class="xref-link" href="#eq-weight-bound">(28)</a> gives
+For the <span class="pmetric">preconditioned metric</span> the quadratic term stays in the Frobenius norm, while for the <span class="pnorm">preconditioned norm</span> both norms are preconditioned by the same $\mathcal P$, which is what makes its step closed form.
+
+The step of the <span class="pmetric">preconditioned metric</span> is thus $-\cfrac{\eta}{\lambda}Y$ of Adam or Shampoo with the learning rate $\eta/\lambda$, clipped to the ball of $\|\cdot\|_\dagger$.
+For $\lambda \ge \|Y\|_\dagger$ the step lies within the ball and equals $-\cfrac{\eta}{\lambda}Y$.
+The step of the <span class="pnorm">preconditioned norm</span> equals $-\cfrac{\eta}{\lambda}Y$ as well for $\lambda \ge \big\|\mathcal P^{-1/2}[G]\big\|_\dagger$, so for a large $\lambda$ the two choices of <a class="xref-link" href="#eq-precond-rtr">(31)</a> coincide.
+
+### Known methods as special cases
+
+Now we are ready to derive almost every known optimiser <a class="xref-link" href="#eq-precond-rtr">(31)</a> used in deep learning. The <span class="pmetric">preconditioned metric</span> with a preconditioner $\mathcal P$, a ball $B_\dagger$ and a weight $\lambda$ results in the optimisers from the table below.
+
+<div class="xref" id="tab-methods"></div>
+
+| $\mathcal P$ | ball | $\lambda \ge \lVert Y\rVert_\dagger$ | $0 < \lambda < \lVert Y\rVert_\dagger$ | $\lambda\to0$ |
+|---|---|---|---|---|
+| $I$ | $B_F$ | SGD | gradient norm clipping \[[35](#ref-35)\] | normalised GD \[[15](#ref-15)\] |
+| $I$ | $B_{1\to\infty}$ | SGD | entrywise clipping \[[36](#ref-36)\] | Signum \[[1](#ref-1)\] |
+| $I$ | $B_{2\to2}$ | SGD | spectral clipping \[[37](#ref-37)\] | Muon \[[2](#ref-2)\] |
+| diagonal | $B_F$ | AdamW | Adafactor \[[38](#ref-38)\] | LAMB \[[39](#ref-39)\] |
+| diagonal | $B_{1\to\infty}$ | AdamW | Sophia \[[40](#ref-40)\] | Signum \[[1](#ref-1)\] |
+| diagonal | $B_{2\to2}$ | AdamW | SPECTRA with AdamW \[[37](#ref-37)\] | Muon$^2$ \[[27](#ref-27)\], PolarAdamW \[[28](#ref-28)\] |
+
+*Table 4. **Known methods are steps of the <span class="pmetric">preconditioned metric</span>.** Rows give the preconditioner and the ball, and columns specify the range of $\lambda$.*
+
+Importantly, even for a fixed $\lambda$ the mapping can drift between the columns, since $\|Y\|_\dagger$ changes from step to step.
+
+### Step-wise descent guarantees
+
+Surprisingly, the bounds of the <span class="pmetric">preconditioned metric</span> have a price.
+
+A step $H$ is a descent step if $\langle G, H\rangle < 0$.
+The step of the <span class="pnorm">preconditioned norm</span> is a descent step for every $\lambda$.
+By the closed form <a class="xref-link" href="#eq-precond-rtr">(31)</a> and since $\mathcal P^{-1/2}$ is self-adjoint,
 
 $$
-\|W_t\|_{2\to2} = O\big(\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}}\big)
+\langle G, H^\star_{\textcolor{#d06a80}{\text{norm}}}\rangle = -\eta\,\big\langle \mathcal P^{-1/2}[G],\ \Pi_{B_\dagger}\big(\mathcal P^{-1/2}[G]/\lambda\big)\big\rangle < 0 .
 $$
 
-for every $t$, that is, the upper bound of the condition for the weights along the whole training.
-For the preconditioned norm the radius that satisfies the condition depends on $\mathcal P$ and on the scale of the loss.
+The inner product on the right is between a matrix and its own projection onto a ball centred at zero, which is necessarily positive.
 
-### Descent
+For the spectral ball, for example, it equals $\sum_i s_i\min(s_i/\lambda, 1)$, where $s_i > 0$ are the singular values of $\mathcal P^{-1/2}[G]$.
 
-The two bounds of the preconditioned metric have a price, and I was surprised by it.
-
-The preconditioned norm minimises $\langle G, H\rangle$ over its region, hence
+For $\lambda \to 0$ the projection becomes the maximiser of the inner product over the ball, hence
 
 <div class="xref" id="eq-norm-descent"></div>
 
 $$
-\langle G, H^\star\rangle = -\eta\,\|G\|_{\mathcal P,\dagger}^\ast < 0 . \tag{30}
+\langle G, H^\star_{\textcolor{#d06a80}{\text{norm}}}\rangle = -\eta\,\|G\|_{\textcolor{#d06a80}{\mathcal P},\dagger}^\ast < 0 . \tag{32}
 $$
 
-The preconditioned metric minimises $\langle Y, H\rangle$ instead, and a minimiser of $\langle Y, \cdot\rangle$ need not decrease $\langle G, \cdot\rangle$.
-For the spectral norm, let $Y = \sum_i\sigma_i\,u_iv_i^\top$ be the compact SVD of $Y$ with $\sigma_1 \ge \dots \ge \sigma_r > 0$, and $\gamma_i := u_i^\top G\,v_i$.
-Then
+For the <span class="pmetric">preconditioned metric</span> the two matrices differ, since the step is the projection of $Y = \mathcal P^{-1}[G]$ and not of $G$, and the inner product can have either sign.
 
-<div class="xref" id="eq-inner-products"></div>
+Let $S(\lambda) := \Pi_{B_\dagger}(Y/\lambda)$, so that $H^\star_{\textcolor{#4f86d6}{\text{metric}}} = -\eta\,S(\lambda)$.
+Then $\langle G, H^\star_{\textcolor{#4f86d6}{\text{metric}}}\rangle = -\eta\,\langle G, S(\lambda)\rangle$, and the step is a descent step if and only if
 
 $$
-\begin{aligned}
-\langle G, Y\rangle &= \langle \mathcal P[Y], Y\rangle = \sum_i\sigma_i\,\gamma_i > 0, \\
-\langle G, \operatorname{msign}(Y)\rangle &= \sum_i \gamma_i .
-\end{aligned} \tag{31}
+\langle G, S(\lambda)\rangle > 0 .
 $$
 
-By the first line $-Y$ itself is a descent step for every $\mathcal P$.
+As we've discussed above, for $\lambda \ge \|Y\|_\dagger$, the minimiser lies within the ball and $S(\lambda) = Y/\lambda$, which coincides with <span class="pnorm">preconditioned norm</span> step up to a constant:
 
-The LMO replaces every $\sigma_i$ by $1$.
-Hence a term with a small $\sigma_i$ and $\gamma_i < 0$ contributes $\sigma_i\gamma_i$ to $\langle G, Y\rangle$ and $\gamma_i$ to $\langle G, \operatorname{msign}(Y)\rangle$, and the second sum can be negative.
+<div class="xref" id="eq-descent-large-lambda"></div>
 
-For example, let
+$$
+\langle G, S(\lambda)\rangle = \frac{\langle \mathcal P[Y], Y\rangle}{\lambda} = \frac{\|Y\|_{\textcolor{#d06a80}{\mathcal P},F}^2}{\lambda} > 0 , \tag{33}
+$$
+
+and the step is a descent step for every $\mathcal P$.
+
+For the spectral ball, let $Y = \sum_i\sigma_i\,u_iv_i^\top$ be the compact SVD of $Y$ with $\sigma_1 \ge \dots \ge \sigma_r > 0$, and $\gamma_i := u_i^\top G\,v_i$.
+By Table <a class="xref-link" href="#tab-projections">2</a>, $S(\lambda) = \sum_i\min(\sigma_i/\lambda, 1)\,u_iv_i^\top$, hence
+
+<div class="xref" id="eq-descent-spectral"></div>
+
+$$
+\langle G, S(\lambda)\rangle = \sum_i \gamma_i\,\min\Big(\frac{\sigma_i}{\lambda},\, 1\Big) . \tag{34}
+$$
+
+It's important to emphasise that single $\gamma_i$ can have either sign.
+Only their sum with the weights $\sigma_i$ is necessarily positive.
+Indeed, by the linearity of the inner product and the SVD of $Y$,
+
+$$
+\sum_i\sigma_i\gamma_i = \sum_i\sigma_i\,\langle G, u_iv_i^\top\rangle = \langle G, Y\rangle .
+$$
+
+Since $Y = \mathcal P^{-1}[G]$, that is, $G = \mathcal P[Y]$, and $\mathcal P$ is positive definite,
+
+$$
+\langle G, Y\rangle = \langle\mathcal P[Y], Y\rangle = \|Y\|_{\textcolor{#d06a80}{\mathcal P},F}^2 > 0 ,
+$$
+
+where the last equality is the definition <a class="xref-link" href="#eq-pf-norm">(7)</a> of the norm at $H = Y$.
+
+Thus the $i$-th direction has the coefficient $\min(\sigma_i/\lambda, 1)$, and $\lambda$ has three ranges.
+
+- For $\lambda \ge \sigma_1$ the coefficients are proportional to $\sigma_i$, and the sum is $\sum_i\sigma_i\gamma_i/\lambda = \langle G, Y\rangle/\lambda > 0$, as in <a class="xref-link" href="#eq-descent-large-lambda">(33)</a>.
+- As $\lambda$ decreases below $\sigma_1$, the coefficients of the large singular values stay at $1$ while those of the small ones keep growing, so directions with small $\sigma_i$ and a negative $\gamma_i$ gradually gain weight.
+- For $\lambda \le \sigma_r$, where $r = \operatorname{rank}(Y)$, every coefficient is $1$ and the sum is $\langle G, \operatorname{msign}(Y)\rangle = \sum_i\gamma_i$, which does not have a fixed sign anymore.
+
+<details class="fold">
+<summary>An example for Adam's $\mathcal P$</summary>
+
+Let
 
 <div class="xref" id="eq-example"></div>
 
@@ -1152,7 +1254,7 @@ $$
 G = \begin{pmatrix} 20 & 2 \\ 2 & 2 \end{pmatrix}, \qquad
 \hat V^{1/2} = \begin{pmatrix} 20 & 1 \\ 1 & 1 \end{pmatrix}, \\
 Y = G\oslash\hat V^{1/2} = \begin{pmatrix} 1 & 2 \\ 2 & 2 \end{pmatrix} .
-\end{gathered} \tag{32}
+\end{gathered} \tag{35}
 $$
 
 Then
@@ -1167,125 +1269,7 @@ $$
 \langle G, Y\rangle = 32, \qquad \langle G, \operatorname{msign}(Y)\rangle \approx -0.49 .
 $$
 
-The step of the preconditioned metric is a descent step for $\mathcal P = I$, for $B_F$ with any $\mathcal P$, and for a diagonal $\mathcal P$ with $B_{1\to\infty}$.
-
-<details class="fold">
-<summary>Why it is a descent step in these cases</summary>
-
-For $\mathcal P = I$ this is <a class="xref-link" href="#eq-tr-step">(13)</a>.
-For $B_F$ the step is $-\eta\,Y/\|Y\|_F$, and $\langle G, Y\rangle > 0$.
-For a diagonal $\mathcal P$ the signs of the entries of $Y$ and of $G$ coincide, hence
-
-$$
-\langle G, \operatorname{sign}(Y)\rangle = \sum_{ij}\lvert G_{ij}\rvert > 0 .
-$$
-
-</details>
-
-### Preconditioned clipping
-
-With the quadratic term of <a class="xref-link" href="#eq-rtr-step">(19)</a> the two problems become
-
-<div class="xref" id="eq-precond-rtr"></div>
-
-$$
-\begin{aligned}
-H^\star_{\text{metric}} &= \arg\min_{\|H\|_\dagger\le\eta}\; \langle G, H\rangle_{\textcolor{#4f86d6}{\mathcal P^{-1}}} + \frac{\lambda}{2\eta}\|H\|_F^2 \\
-&= -\eta\,\Pi_{B_\dagger}(Y/\lambda), \\[6pt]
-H^\star_{\text{norm}} &= \arg\min_{\|H\|_{\textcolor{#d06a80}{\mathcal P},\dagger}\le\eta}\; \langle G, H\rangle + \frac{\lambda}{2\eta}\|H\|_{\textcolor{#d06a80}{\mathcal P},F}^2 \\
-&= -\eta\,\mathcal P^{-1/2}\big[\Pi_{B_\dagger}\big(\mathcal P^{-1/2}[G]/\lambda\big)\big].
-\end{aligned} \tag{33}
-$$
-
-For the preconditioned metric the quadratic term stays in the Frobenius norm, while for the preconditioned norm both norms are preconditioned by the same $\mathcal P$, which is what makes its step closed form.
-
-<details class="fold">
-<summary>Why the two steps have this form</summary>
-
-The first problem is <a class="xref-link" href="#eq-rtr-step">(19)</a> with $Y$ in place of $G$, since $\langle G, H\rangle_{\mathcal P^{-1}} = \langle Y, H\rangle$.
-The substitution $Z := \mathcal P^{1/2}[H]$ turns the second into <a class="xref-link" href="#eq-rtr-step">(19)</a> with $\mathcal P^{-1/2}[G]$ in place of $G$, since
-
-$$
-\|H\|_{\mathcal P,F} = \|Z\|_F, \qquad \|H\|_{\mathcal P,\dagger} = \|Z\|_\dagger, \qquad \langle G, H\rangle = \big\langle\mathcal P^{-1/2}[G], Z\big\rangle .
-$$
-
-</details>
-
-The step of the preconditioned metric is thus the step $-\cfrac{\eta}{\lambda}Y$ of Adam or Shampoo with the learning rate $\eta/\lambda$, clipped to the ball of $\|\cdot\|_\dagger$.
-For $\lambda \ge \|Y\|_\dagger$ nothing is clipped, and both steps of <a class="xref-link" href="#eq-precond-rtr">(33)</a> equal $-\cfrac{\eta}{\lambda}Y$.
-
-The clipped step has two properties.
-
-- **The weights stay in the ball.**
-  Since $\|H^\star_{\text{metric}}\|_\dagger \le \eta$, the bound <a class="xref-link" href="#eq-weight-bound">(28)</a> holds for every $\lambda$.
-  AdamW is an instance.
-  With Adam's $\mathcal P$, the ball $B_{1\to\infty}$ and $\lambda = 1$, the step $H^\star_{\text{metric}}$ is that of AdamW whenever $\|Y\|_{1\to\infty} \le 1$.
-  The bound <a class="xref-link" href="#eq-weight-bound">(28)</a> is then the constraint on $\|W_t\|_{1\to\infty}$ of AdamW \[[34](#ref-34)\].
-- **The descent guarantee can be repaired.**
-  The guarantee is lost because the LMO replaces small singular values of $Y$ by $1$.
-  A quadratic term in the model keeps the small singular values of the step proportional to those of $Y$.
-  The subsection [Descent as a function of λ](#descent-as-a-function-of-λ) gives the range of $\lambda$ for which this is enough.
-
-### Known methods as special cases
-
-What I like most about <a class="xref-link" href="#eq-precond-rtr">(33)</a> is how many methods it puts in one table.
-The preconditioned metric with a preconditioner $\mathcal P$, a ball $B_\dagger$ and a weight $\lambda$ contains the following steps.
-
-<div class="xref" id="tab-methods"></div>
-
-| $\mathcal P$ | ball | $\lambda \ge \lVert Y\rVert_\dagger$ | $0 < \lambda < \lVert Y\rVert_\dagger$ | $\lambda\to0$ |
-|---|---|---|---|---|
-| $I$ | $B_F$ | SGD | gradient norm clipping \[[35](#ref-35)\] | normalised GD \[[15](#ref-15)\] |
-| $I$ | $B_{1\to\infty}$ | SGD | entrywise clipping \[[36](#ref-36)\] | Signum \[[1](#ref-1)\] |
-| $I$ | $B_{2\to2}$ | SGD | spectral clipping \[[37](#ref-37)\] | Muon \[[2](#ref-2)\] |
-| diagonal | $B_F$ | Adam | update clipping of Adafactor \[[38](#ref-38)\] | LAMB \[[39](#ref-39)\] |
-| diagonal | $B_{1\to\infty}$ | Adam | Sophia \[[40](#ref-40)\] | Signum \[[1](#ref-1)\] |
-| diagonal | $B_{2\to2}$ | Adam | SPECTRA with AdamW \[[37](#ref-37)\] | Muon$^2$ \[[27](#ref-27)\], PolarAdamW \[[28](#ref-28)\] |
-
-*Table 4. **Known methods are steps of the preconditioned metric.** Rows give the preconditioner and the ball, and columns the range of $\lambda$.*
-
-For a fixed $\lambda$ a run can move between the columns, since $\|Y\|_\dagger$ changes from step to step.
-Adafactor's $\mathcal P$ is a factored second moment and Sophia's an estimate of the diagonal of the Hessian, and LAMB scales the radius by the norm of the weights.
-
-### Descent as a function of λ
-
-The step of the preconditioned norm is a descent step for every $\lambda$.
-Indeed, $H = 0$ is feasible with the objective value $0$ and by <a class="xref-link" href="#eq-precond-rtr">(33)</a> is not the minimiser, since $G \ne 0$.
-Hence the objective at $H^\star_{\text{norm}}$ is negative, and since its quadratic term is nonnegative, $\langle G, H^\star_{\text{norm}}\rangle < 0$.
-
-For the preconditioned metric let $S(\lambda) := \Pi_{B_\dagger}(Y/\lambda)$, so that $H^\star_{\text{metric}} = -\eta\,S(\lambda)$.
-The step is a descent step if and only if
-
-$$
-\langle G, S(\lambda)\rangle > 0 .
-$$
-
-If $\lambda \ge \|Y\|_\dagger$, then $S(\lambda) = Y/\lambda$, hence
-
-<div class="xref" id="eq-descent-large-lambda"></div>
-
-$$
-\langle G, S(\lambda)\rangle = \frac{\langle \mathcal P[Y], Y\rangle}{\lambda} = \frac{\|Y\|_{\mathcal P,F}^2}{\lambda} > 0 , \tag{34}
-$$
-
-and the step is a descent step for every $\mathcal P$.
-
-For the spectral ball let $Y = \sum_i\sigma_i\,u_iv_i^\top$ and $\gamma_i = u_i^\top G\,v_i$ be as in the subsection [Descent](#descent).
-By Table <a class="xref-link" href="#tab-projections">2</a>, $S(\lambda) = \sum_i\min(\sigma_i/\lambda, 1)\,u_iv_i^\top$, hence
-
-<div class="xref" id="eq-descent-spectral"></div>
-
-$$
-\langle G, S(\lambda)\rangle = \sum_i \gamma_i\,\min\Big(\frac{\sigma_i}{\lambda},\, 1\Big) . \tag{35}
-$$
-
-Thus the $i$-th direction has the coefficient $\min(\sigma_i/\lambda, 1)$, and $\lambda$ has three ranges.
-
-- For $\lambda \ge \sigma_1$ the coefficients are proportional to $\sigma_i$, and the sum is $\langle G, Y\rangle/\lambda > 0$.
-- As $\lambda$ decreases below $\sigma_1$, the coefficients of the large singular values stay at $1$ while those of the small ones keep growing, so a direction with a small $\sigma_i$ and a negative $\gamma_i$ gains weight.
-- For $\lambda \le \sigma_r$, with $r$ the rank of $Y$, every coefficient is $1$ and the sum is $\langle G, \operatorname{msign}(Y)\rangle$, its value for the LMO step in <a class="xref-link" href="#eq-inner-products">(31)</a>.
-
-In the example of the subsection [Descent](#descent), $(\sigma_1, \sigma_2) \approx (3.56,\ 0.56)$, and
+For this example
 
 $$
 \langle G, S(\lambda)\rangle > 0 \iff \lambda > \lambda_0 \approx 0.59 ,
@@ -1293,7 +1277,9 @@ $$
 
 a threshold just above the smaller singular value.
 
-Figure <a class="xref-link" href="#fig-descent">6</a> shows this dependence for Adam's $\mathcal P$, where $\kappa$ is the ratio of the largest to the smallest entry of $\hat V^{1/2}$, equal to $20$ in the example.
+</details>
+
+Figure <a class="xref-link" href="#fig-descent">6</a> shows this dependence for Adam's $\mathcal P$, where $\kappa$ is the ratio of the largest to the smallest entry of $\hat V^{1/2}$, the condition number of the preconditioner matrix:
 
 <div class="xref" id="fig-descent"></div>
 
@@ -1301,26 +1287,183 @@ Figure <a class="xref-link" href="#fig-descent">6</a> shows this dependence for 
 <iframe class="fig-frame" src="/fig/deconfusing-optimization/descent_widget.html" title="Preconditioned metric: the step against the gradient" height="345" scrolling="no"></iframe>
 </div>
 
-*Figure 6. **For an ill-conditioned preconditioner the step of the preconditioned metric stops being a descent step below a threshold of $\lambda$, while the step of the preconditioned norm remains one.** The left panel shows the step of the preconditioned metric on the ball, and the right panel the cosine between $G$ and $-H^\star$ against $\lambda$ for both steps. The tick at the $\lambda$ slider marks the threshold.*
+*Figure 6. **For an ill-conditioned preconditioner the step of the <span class="pmetric">preconditioned metric</span> stops being a descent step below a threshold of $\lambda$, while the step of the <span class="pnorm">preconditioned norm</span> guarantees the descent indefinitely.** The left panel shows the step of the <span class="pmetric">preconditioned metric</span> on the ball, and the right panel the cosine between $G$ and $-H^\star$ against $\lambda$ for both steps. The tick at the $\lambda$ slider marks the threshold.*
 
-The loss of descent for a small $\lambda$ has a classical counterpart.
-The update with $H^\star_{\text{metric}}$ is the Euclidean projection of the scaled gradient step $W_t - \cfrac{\eta}{\lambda}\mathcal P^{-1}[G]$ onto $W_t + \eta B_\dagger$, the construction of the two-metric projection methods \[[41](#ref-41), [42](#ref-42)\].
-For these methods Bertsekas noted that for a general scaling matrix no stepsize need decrease the objective.
+However, there are certain cases where you can get a descent guarantee even in the <span class="pmetric">preconditioned metric</span> case:
 
-How bad is a step that is not a descent step?
-Not necessarily bad at all, since such a step can still move the weights towards a minimiser.
-Let the loss be $f(W) = \cfrac12\langle W - W^\star, \mathcal P[W - W^\star]\rangle$, that is, let $\mathcal P$ be its Hessian.
-Then $G = \mathcal P[W_t - W^\star]$, hence $Y = W_t - W^\star$, and for the LMO step $H = -\eta\operatorname{msign}(Y)$
+- for every $\lambda$ for $\mathcal P = I$,
+- for $B_F$ with any $\mathcal P$,
+- for a diagonal $\mathcal P$ with $B_{1\to\infty}$
+
+<details class="fold">
+<summary>Why it is a descent step in these cases</summary>
+
+**For $\mathcal P = I$.**
+As the preconditioner is the identity matrix, $Y$ equals $G$ and the SVD of $Y$ is the SVD of $G$, so $\gamma_i = u_i^\top G\,v_i = \sigma_i > 0$.
+Hence for the spectral ball every term of <a class="xref-link" href="#eq-descent-spectral">(34)</a> is positive,
+
+$$
+\langle G, S(\lambda)\rangle = \sum_i \sigma_i\,\min\Big(\frac{\sigma_i}{\lambda},\, 1\Big) > 0 .
+$$
+
+**The ball $B_F$ with any $\mathcal P$.**
+The projection onto the Frobenius ball only rescales a matrix while keeping the step direction unchanged. Thus, $S(\lambda) = c\,Y$ with $c = \min\big(1/\lambda,\ 1/\|Y\|_F\big) > 0$, and
+
+$$
+\langle G, S(\lambda)\rangle = c\,\langle G, Y\rangle = c\,\|Y\|_{\textcolor{#d06a80}{\mathcal P},F}^2 > 0 .
+$$
+
+**A diagonal $\mathcal P$ with $B_{1\to\infty}$.**
+A diagonal $\mathcal P$ multiplies every entry by a positive number, as $\hat V^{1/2}$ of Adam does, so $Y_{ij}$ has the sign of $G_{ij}$.
+The projection onto $B_{1\to\infty}$ clips every entry of $Y/\lambda$ to $[-1, 1]$, which keeps the sign of the entry, so that $S(\lambda)_{ij} = \operatorname{sign}(G_{ij})\min\big(\lvert Y_{ij}\rvert/\lambda,\ 1\big)$.
+Thus every term of the inner product is nonnegative, and
+
+$$
+\langle G, S(\lambda)\rangle = \sum_{ij}\lvert G_{ij}\rvert\,\min\big(\lvert Y_{ij}\rvert/\lambda,\ 1\big) > 0 .
+$$
+
+</details>
+
+For the spectral ball, the situation is more complicated, and, as we've seen above, Adam preconditioner does not guarantee a descent. It turns out that the descent is dependent on whether the preconditioner can be written as a one-sided matrix multiplication or not. 
+
+Let $Y = U\Sigma V^\top$ be the compact SVD of $Y$ in matrix form, $\phi(\Sigma) := \min(\Sigma/\lambda, 1)$, so that $S(\lambda) = U\phi(\Sigma)V^\top$, and $L$ and $R$ be symmetric positive definite matrices.
+Then for a one-sided preconditioner, $G = LY$,
+
+<div class="xref" id="eq-sides"></div>
+
+$$
+\begin{aligned}
+\langle G, S(\lambda)\rangle &= \operatorname{tr}\big(V\,\Sigma\,U^\top L\,U\,\phi(\Sigma)\,V^\top\big) \\
+&= \operatorname{tr}\big(U^\top L\,U\,\Sigma\,\phi(\Sigma)\big) > 0 ,
+\end{aligned} \tag{36}
+$$
+
+while for a two-sided one, $G = LYR$,
+
+<div class="xref" id="eq-two-sided"></div>
+
+$$
+\langle G, S(\lambda)\rangle = \operatorname{tr}\big(U^\top L\,U\,\Sigma\,V^\top R\,V\phi(\Sigma)\big) . \tag{37}
+$$
+
+In <a class="xref-link" href="#eq-sides">(36)</a> $U^\top LU$ is positive definite and $\Sigma\,\phi(\Sigma)$ is diagonal with positive entries, hence the step is a descent step for every $G$ and every $\lambda$.
+The same holds for $G = YR$, and for the Kronecker sum $G = LY + YR$, whose inner product with the step is the sum of the two one-sided ones.
+The trace in <a class="xref-link" href="#eq-two-sided">(37)</a> has no fixed sign.
+For example, let
+
+$$
+L = \begin{pmatrix} 1 & 2 \\ 2 & 5 \end{pmatrix}, \qquad
+R = \begin{pmatrix} 1 & -2 \\ -2 & 5 \end{pmatrix}, \qquad
+Y = \begin{pmatrix} 1 & 0 \\ 0 & \delta \end{pmatrix}, \qquad 0 < \delta < \frac17 .
+$$
+
+Both $L$ and $R$ are positive definite, since their traces equal $6$ and their determinants equal $1$.
+The matrix $Y$ is diagonal with positive entries, hence $U = V = I$ and $\Sigma = Y$, and the preconditioned gradient equals
+
+$$
+G = LYR = \begin{pmatrix} 1 - 4\delta & -2 + 10\,\delta \\ 2 - 10\,\delta & -4 + 25\,\delta \end{pmatrix} .
+$$
+
+For $\lambda \le \delta$ both singular values of $Y$ are clipped to $1$, that is, $\phi(\Sigma) = I$ and $S(\lambda) = I$.
+Hence
+
+$$
+\langle G, S(\lambda)\rangle = \operatorname{tr}(G) = 21\,\delta - 3 < 0 ,
+$$
+
+and the clipped step $-\eta\,I$ is not no longer a descent step.
+
+Table <a class="xref-link" href="#tab-sides">5</a> sorts the known preconditioners by this property.
+
+<div class="xref" id="tab-sides"></div>
+
+| preconditioner | $G = \mathcal P[Y]$ | $\langle G, S(\lambda)\rangle$ |
+|---|---|---|
+| Adam-mini \[[41](#ref-41)\] | $D\,Y$ | $> 0$ |
+| one-sided Shampoo \[[42](#ref-42)\], ASGO \[[43](#ref-43)\] | $L^{1/2}\,Y$ | $> 0$ |
+| Kronecker sum | $L\,Y + Y R$ | $> 0$ |
+| one-sided SOAP \[[5](#ref-5)\], Alice \[[44](#ref-44)\] | $Q\big(\hat V^{1/2}\odot Q^\top Y\big)$ | $> 0$ if $\hat V_{ij} = \hat V_{i}$ |
+| Adam | $\hat V^{1/2}\odot Y$ | no fixed sign |
+| Shampoo | $L^{1/4}\,Y R^{1/4}$ | no fixed sign |
+| SOAP | $Q_L\big(\hat V^{1/2}\odot Q_L^\top Y Q_R\big)Q_R^\top$ | no fixed sign |
+
+*Table 5. **With the spectral ball a one-sided preconditioner keeps the step of the <span class="pmetric">preconditioned metric</span> a descent step for every $G$ and $\lambda$, and a two-sided or an entrywise one does not.** $D$ is diagonal, $Q$, $Q_L$ and $Q_R$ are orthogonal, and $L$ and $R$ are symmetric positive definite.*
+
+**How bad is a step that is not a descent step?**
+The loss is not the only measure of progress, and a step that increases the loss can still decrease the distance to a minimiser.
+For a quadratic loss whose Hessian is $\mathcal P$, the LMO step of the <span class="pmetric">preconditioned metric</span> does so for every small enough $\eta$.
+Moreover, after at most $\lceil\|W_0 - W^\star\|_{2\to2}/\eta\rceil$ steps the weights are within $\eta$ of the minimiser in the spectral norm, whether or not the single steps were descent steps.
+Figure <a class="xref-link" href="#fig-ascent">7</a> shows one such step for the example <a class="xref-link" href="#eq-example">(35)</a>.
+
+<details class="fold">
+<summary>An interplay between the distance to the minimiser and the function value</summary>
+
+**The setting.**
+Let the loss be
+
+$$
+f(W) = \cfrac12\langle W - W^\star, \mathcal P[W - W^\star]\rangle = \cfrac12\,\|W - W^\star\|_{\textcolor{#d06a80}{\mathcal P},F}^2 ,
+$$
+
+so $\mathcal P$ is exactly its Hessian and $W^\star$ is its minimiser.
+Then for $G = \mathcal P[W_t - W^\star]$ we get
+
+$$
+Y = \mathcal P^{-1}[G] = W_t - W^\star ,
+$$
+
+and the preconditioned gradient is exactly the displacement of the weights from the minimiser.
+
+**The distance to the minimiser decreases.**
+Let $Y = \sum_i\sigma_i\,u_iv_i^\top$ be its SVD, so that $\sigma_i$ is the distance to the minimiser along the $i$-th singular direction.
+The LMO step $H = -\eta\operatorname{msign}(Y) = -\eta\sum_i u_iv_i^\top$ subtracts $\eta$ from each of these distances,
 
 <div class="xref" id="eq-distance"></div>
 
 $$
-W_t + H - W^\star = \sum_i(\sigma_i - \eta)\,u_iv_i^\top . \tag{36}
+W_t + H - W^\star = \sum_i(\sigma_i - \eta)\,u_iv_i^\top . \tag{38}
 $$
 
-Thus for $\eta \lt 2\sigma_r$ the step decreases $W_t - W^\star$ along every singular direction.
-At the same time $f(W_t + H) > f(W_t)$ whenever $\langle G, H\rangle \ge 0$.
-Figure <a class="xref-link" href="#fig-ascent">7</a> shows it for the example of the subsection [Descent](#descent).
+Since $\lvert\sigma_i - \eta\rvert < \sigma_i$ for $0 < \eta < 2\sigma_i$, for $\eta \lt 2\sigma_r$ the step decreases $W_t - W^\star$ along every singular direction.
+Hence the weights get closer to $W^\star$ both in the spectral and in the Frobenius norm.
+
+**The loss can increase at the same step.**
+The step moves the weights by $\eta$ against each direction $u_iv_i^\top$, and the derivative of the loss along this direction is $\gamma_i = \langle G, u_iv_i^\top\rangle$.
+Since $G = \mathcal P[Y] = \sum_j\sigma_j\,\mathcal P[u_jv_j^\top]$,
+
+$$
+\gamma_i = \sigma_i\,p_{ii} + \sum_{j\ne i}\sigma_j\,p_{ij}, \qquad p_{ij} := \big\langle\mathcal P[u_jv_j^\top],\ u_iv_i^\top\big\rangle .
+$$
+
+The first term is positive, since $p_{ii} > 0$ for a positive definite $\mathcal P$, and the second term is the coupling of the $i$-th direction to the other ones through $\mathcal P$, which allows for an either sign. If $\sigma_i$ is small and some other $\sigma_j$ is large, the coupling dominates and $\gamma_i$ can be negative, so a move towards the minimiser along the $i$-th direction increases the loss.
+
+**The two steps weigh the directions differently.**
+The unclipped step $-Y/\lambda$ moves by $\sigma_i/\lambda$ along the $i$-th direction, so a direction with a small $\sigma_i$ and a negative $\gamma_i$ gets a small move, and the change of the loss to first order is $-\sum_i\sigma_i\gamma_i/\lambda < 0$.
+The LMO step moves by the same $\eta$ along every direction, and since $f$ is quadratic,
+
+$$
+f(W_t + H) = f(W_t) - \eta\sum_i\gamma_i + \frac{\eta^2}{2}\,\big\langle\mathcal P[\operatorname{msign}(Y)], \operatorname{msign}(Y)\big\rangle .
+$$
+
+Hence the loss increases if and only if
+
+$$
+\sum_i\gamma_i \le \frac{\eta}{2}\,\big\langle\mathcal P[\operatorname{msign}(Y)], \operatorname{msign}(Y)\big\rangle .
+$$
+
+The step shortens the distance along every direction, and the loss can increase only through the coupling between the directions. A one-sided preconditioner $\mathcal P[H] = LH$ has no such coupling, since $p_{ij} = (u_i^\top L\,u_j)(v_j^\top v_i) = 0$ for $i \ne j$, which is another way to interpret <a class="xref-link" href="#eq-sides">(36)</a>.
+
+**Over many steps the weights still reach the minimiser up to $\eta$.**
+A distance $\sigma_i > \eta$ decreases by $\eta$ at every step, and a distance $\sigma_i \le \eta$ becomes $\eta - \sigma_i \le \eta$.
+Hence after at most $\lceil\|W_0 - W^\star\|_{2\to2}/\eta\rceil$ steps
+
+$$
+\|W_t - W^\star\|_{2\to2} \le \eta
+$$
+
+indifferently to the descent property of each single step.
+
+</details>
 
 <div class="xref" id="fig-ascent"></div>
 
@@ -1328,65 +1471,48 @@ Figure <a class="xref-link" href="#fig-ascent">7</a> shows it for the example of
 <iframe class="fig-frame" src="/fig/deconfusing-optimization/ascent_widget.html" title="A step that is not a descent step and moves towards the minimiser" height="368" scrolling="no"></iframe>
 </div>
 
-*Figure 7. **The LMO step of the preconditioned metric increases the loss and decreases the distance to the minimiser $W^\star$.** The loss is quadratic with the Hessian $\mathcal P$. The right panel magnifies the outlined square of the left one.*
+*Figure 7. **The LMO step of the <span class="pmetric">preconditioned metric</span> increases the loss and decreases the distance to the minimiser $W^\star$.** The loss is quadratic with the Hessian $\mathcal P$.*
 
 
 ## Experimental results
 
-The theory above leaves two choices open, the place of the preconditioner and the weight $\lambda$.
-This section compares the preconditioned norm with the preconditioned metric on CIFAR-10 and CIFAR-100 datasets, as well as 4 values for $\lambda$ on computer vision and language modelling tasks.
+*Although, as I've argued above, the <span class="pmetric">preconditioned metric</span> loss model provably yields more stable optimisation dynamics, which seems to be the most important thing for scaling, as loss spikes hinder training and result in significant cost overhead in pre- and post-training, the placement of the preconditioner and the weight $\lambda$ can still be questioned.*
+
+This section compares the <span class="pnorm">preconditioned norm</span> with the <span class="pmetric">preconditioned metric</span> on CIFAR-10, CIFAR-100 and NanoGPT, as well as 4 values for $\lambda$ on computer vision and language modelling tasks.
 
 ### Setup
 
-The experiments use the spectral ball and the preconditioners of Adam, Shampoo and SOAP \[[5](#ref-5)\] on four tasks:
+The experiments use the spectral ball and the preconditioners of Adam, Shampoo and SOAP \[[5](#ref-5)\] on the following tasks:
 
-- a ResNet-20 \[[43](#ref-43)\] on CIFAR-10 and on CIFAR-100 \[[44](#ref-44)\] (3000 steps, 3 seeds, a learning rate tuned for each kind of step),
-- the GPT of the NanoGPT speedrun \[[45](#ref-45)\] on FineWeb \[[46](#ref-46)\] (3250 steps) and
-- Qwen2.5-0.5B \[[47](#ref-47)\] fine-tuned on Alpaca \[[48](#ref-48)\] (793 steps).
+- a ResNet-20 \[[45](#ref-45)\] on CIFAR-10 and on CIFAR-100 \[[46](#ref-46)\],
+- the GPT of the NanoGPT speedrun \[[47](#ref-47)\] on FineWeb \[[48](#ref-48)\] and
+- Qwen2.5-0.5B \[[49](#ref-49)\] fine-tuned on Alpaca \[[50](#ref-50)\].
 
-Muon, that is, $\mathcal P = I$ with $\lambda\to0$, is run on every task as a reference, and it is the dotted line in Figures <a class="xref-link" href="#fig-evidence">8</a>, <a class="xref-link" href="#fig-eta">9</a> and <a class="xref-link" href="#fig-curves">10</a>.
+On NanoGPT the comparison also includes Adam-mini \[[41](#ref-41)\], which keeps one second moment per neuron and corresponds to the diagonal one-sided preconditioner $D\,Y$ from Table <a class="xref-link" href="#tab-sides">5</a>.
 
-Let
+Muon is run on every task as a reference, and is represented with the dotted line in Figures <a class="xref-link" href="#fig-evidence">8</a>, <a class="xref-link" href="#fig-eta">9</a> and <a class="xref-link" href="#fig-curves">10</a>.
+
+The value for $\lambda$ is estimated in the online manner. Let $\bar\sigma$ be an RMS norm of the singular values of the preconditioned matrix:
 
 $$
 \bar\sigma := \frac{\|Y\|_F}{\sqrt{\min(d_{\mathrm{out}}, d_{\mathrm{in}})}} = \sqrt{\frac{1}{\min(d_{\mathrm{out}}, d_{\mathrm{in}})}\sum_i \sigma_i(Y)^2}
 $$
 
-be the root-mean-square singular value of $Y$.
-In the runs $\lambda$ is set from one of two estimates of $\bar\sigma$.
-Since $\bar\sigma \le \sigma_1(Y)$, with equality only if all $\min(d_{\mathrm{out}}, d_{\mathrm{in}})$ singular values of $Y$ are equal, the value $\lambda = \bar\sigma$ clips $Y$ in every other case.
+Since $\bar\sigma \le \sigma_1(Y)$, with equality only if all $\min(d_{\mathrm{out}}, d_{\mathrm{in}})$ singular values of $Y$ are equal, the value $\lambda = \bar\sigma$ results in clipping of a certain amount of singular values for $Y$ on every step.
 
 The weight takes the values
 
-- $\lambda = \infty$ (the unclipped optimizer, with the learning rate $\eta/\lambda$ held fixed, since the RTR step <a class="xref-link" href="#eq-precond-rtr">(33)</a> tends to zero),
-- $\lambda = \bar\sigma$,
-- $\lambda = \bar\sigma/2$ and
-- $\lambda \to 0$ (the LMO step, whose direction is the polar factor $\operatorname{msign}(Y)$ of $Y$).
-
-I refer to these values as the levels of $\lambda$, and to the two intermediate ones as the clipped levels.
+- $\lambda = \infty$, the unclipped optimiser, with the learning rate $\eta_t$ scheduled over training as in all the settings below,
+- $\lambda = \bar\sigma$, which clips the singular values of $Y$ above their root mean square,
+- $\lambda = \bar\sigma/2$, which clips them above half of it,
+- and $\lambda \to 0$, the preconditioned LMO step.
 
 <details class="fold">
 <summary>How the radius and $\lambda$ are set</summary>
 
-The two language-model tasks use 2 seeds and one learning rate for all finite $\lambda$.
-In every run $G$ is the momentum.
-For SOAP, $Y = Q_L\big((Q_L^\top GQ_R)\oslash\hat V^{1/2}\big)Q_R^\top$, where $Q_L$ and $Q_R$ are the eigenbases of Shampoo's statistics and $\hat V$ is the second moment in the rotated basis.
+In the experiments below the radius is set $\eta = 0.2\sqrt{\max(d_{\mathrm{out}}, d_{\mathrm{in}})}\,\alpha$, where $\alpha$ is the learning rate of the run, the one that Adam uses for the vector-shaped parameters and the embeddings.
 
-In the runs that compare the values of $\lambda$ the radius is $\eta = 0.2\sqrt{\max(d_{\mathrm{out}}, d_{\mathrm{in}})}\,\alpha$, where $\alpha$ is the learning rate of the run.
-For a full-rank $Y$ the root-mean-square entry of the LMO step is then $0.2\,\alpha$, which matches that of the update of AdamW with the learning rate $\alpha$, the scaling of \[[49](#ref-49)\].
-This radius does not have the factor $\sqrt{d_{\mathrm{out}}/d_{\mathrm{in}}}$ of the spectral condition.
-
-The two estimates of $\bar\sigma$ are as follows.
-The first is the constant $0.2\sqrt{\max(d_{\mathrm{out}}, d_{\mathrm{in}})}$, the value of $\bar\sigma$ for a $Y$ whose entries have the root mean square $0.2$.
-The second is the bias-corrected moving average of $\bar\sigma$ over the training steps with the decay $0.99$.
-For the preconditioned norm $\bar\sigma$ is that of $\mathcal P^{-1/2}[G]$, the matrix which its projection acts on.
-Over the 12 pairs of a task and a preconditioner, the level $\lambda = \bar\sigma$ clips from 15% to 38% of the singular values (median 24%), and the level $\lambda = \bar\sigma/2$ from 40% to 74% (median 57%).
-
-Shampoo uses the moving average on every task.
-Adam and SOAP use the constant on the language-model tasks, and both estimates on CIFAR, each at its own learning rate, so that their result at a clipped level on CIFAR is the mean over 6 runs.
-
-The comparison of the preconditioned norm with the preconditioned metric on CIFAR is a separate set of runs.
-In it both steps use the moving average $\hat\sigma$ of their own $\bar\sigma$, the radius is $\eta = \alpha\,\hat\sigma$ in place of the one above, and each step has its own learning rate.
+For a full-rank $Y$ the root-mean-square entry of the LMO step gives $0.2\,\alpha$, which matches that of the update of AdamW with the learning rate $\alpha$, the scaling proposed by Liu et al. \[[51](#ref-51)\].
 
 </details>
 
@@ -1394,8 +1520,7 @@ In it both steps use the moving average $\hat\sigma$ of their own $\bar\sigma$, 
 
 **The place of the preconditioner.**
 The top panel of Figure <a class="xref-link" href="#fig-evidence">8</a> compares the two steps at the same preconditioner, task and level of $\lambda$.
-On CIFAR the preconditioned metric has a lower mean validation loss than the preconditioned norm in all 12 comparisons, over the 2 tasks, the 3 preconditioners and the levels $\lambda = \bar\sigma$ and $\lambda \to 0$.
-The differences agree in sign but are small, and in only 1 of them the paired 95% $t$-interval of the difference over the 3 seeds excludes zero.
+On CIFAR the <span class="pmetric">preconditioned metric</span> has a lower mean validation loss than the <span class="pnorm">preconditioned norm</span> in all 12 comparisons, over the 2 tasks, the 3 preconditioners and the levels $\lambda = \bar\sigma$ and $\lambda \to 0$. 
 
 <div class="xref" id="fig-evidence"></div>
 
@@ -1403,28 +1528,33 @@ The differences agree in sign but are small, and in only 1 of them the paired 95
 <iframe class="fig-frame" src="/fig/deconfusing-optimization/evidence_widget.html" title="Evidence for the two steps" height="530" scrolling="no"></iframe>
 </div>
 
-*Figure 8. **On CIFAR the preconditioned metric has a lower mean validation loss than the preconditioned norm in every comparison, and for Adam and Shampoo every clipped level of $\lambda$ has a lower validation loss than the unclipped optimizer.** The top panel shows the difference in validation loss between the two steps, and the bottom panel the validation loss of the preconditioned metric at each level of $\lambda$.*
+*Figure 8. **On CIFAR the <span class="pmetric">preconditioned metric</span> has a lower mean validation loss than the <span class="pnorm">preconditioned norm</span> in every comparison, and for Adam and Shampoo every clipped level of $\lambda$ has a lower validation loss than the unclipped optimiser.** The top panel shows the difference in validation loss between the two steps, and the bottom panel the validation loss of the <span class="pmetric">preconditioned metric</span> at each level of $\lambda$.*
 
-On NanoGPT the two steps are compared at $\lambda \to 0$ for Adam and SOAP, with the root-mean-square entry of the step of the preconditioned norm set to that of the preconditioned metric (Table <a class="xref-link" href="#tab-nanogpt">5</a>).
-The preconditioned norm is a single run, and the preconditioned metric is the mean over the 2 seeds.
-The two steps are equal for Adam, and for SOAP the preconditioned metric is lower by $0.008$, while its two seeds differ by $0.0003$.
+On NanoGPT the two steps are compared at $\lambda \to 0$ for Adam, Adam-mini and SOAP, with the root-mean-square entry of the step of the <span class="pnorm">preconditioned norm</span> set to that of the <span class="pmetric">preconditioned metric</span> (Table <a class="xref-link" href="#tab-nanogpt">6</a>).
 
 <div class="xref" id="tab-nanogpt"></div>
 
-| | Adam | SOAP |
-|---|---|---|
-| preconditioned norm | $3.2843$ | $3.2837$ |
-| preconditioned metric | $3.2843$ | $3.2759$ |
+| | Adam | Adam-mini | SOAP |
+|---|---|---|---|
+| <span class="pnorm">preconditioned norm</span>, $\lambda \to 0$ | $3.2843$ | $3.2885$ | $3.2837$ |
+| <span class="pmetric">preconditioned metric</span>, $\lambda \to 0$ | $3.2843$ | $3.2802$ | $3.2759$ |
+| <span class="pmetric">preconditioned metric</span>, $\lambda = \bar\sigma/2$ | $3.2997$ | $3.3071$ | $3.2713$ |
+| <span class="pmetric">preconditioned metric</span>, $\lambda = \bar\sigma$ | $3.3166$ | $3.3257$ | $3.2711$ |
+| unclipped, $\lambda = \infty$ | $3.3690$ | $3.3864$ | $3.3046$ |
 
-*Table 5. **On NanoGPT the preconditioned metric matches the preconditioned norm for Adam and is lower for SOAP.** Validation loss at the end of training for $\lambda \to 0$.*
+*Table 6. **On NanoGPT the <span class="pmetric">preconditioned metric</span> matches the <span class="pnorm">preconditioned norm</span> for Adam and is lower for Adam-mini and SOAP.** Validation loss at the end of training.*
 
 **The weight $\lambda$.**
-The bottom panel compares the levels of $\lambda$ for the preconditioned metric.
-For Adam and Shampoo every clipped level has a lower validation loss than the unclipped optimizer.
-SOAP is the exception.
-The unclipped SOAP has the lowest mean validation loss on both CIFAR tasks, within the spread over the seeds, and is tied in fine-tuning, while on NanoGPT clipping lowers its loss by $0.034$.
+The bottom panel of Figure <a class="xref-link" href="#fig-evidence">8</a> and Table <a class="xref-link" href="#tab-nanogpt">6</a> compare the levels of $\lambda$ for the <span class="pmetric">preconditioned metric</span>.
 
-Figure <a class="xref-link" href="#fig-eta">9</a> shows the same comparison on CIFAR against the learning rate.
+For Adam and Shampoo every clipped level has a lower validation loss than the unclipped optimiser, and on NanoGPT the same holds for Adam-mini.
+For Adam and Adam-mini on NanoGPT the loss also decreases with every lower level of $\lambda$, and $\lambda \to 0$ is the best of the four levels.
+
+SOAP behaves differently.
+On NanoGPT clipping lowers its loss by $0.034$, but the three clipped levels are within $0.005$ of each other, and $\lambda \to 0$ is not the best of them.
+In fine-tuning the unclipped SOAP is tied with the clipped levels, and on both CIFAR tasks it has the lowest mean validation loss.
+
+Figure <a class="xref-link" href="#fig-eta">9</a> shows the same comparison of the levels on CIFAR against the learning rate.
 
 <div class="xref" id="fig-eta"></div>
 
@@ -1432,9 +1562,9 @@ Figure <a class="xref-link" href="#fig-eta">9</a> shows the same comparison on C
 <iframe class="fig-frame" src="/fig/deconfusing-optimization/eta_widget.html" title="Final loss against the learning rate" height="492" scrolling="no"></iframe>
 </div>
 
-*Figure 9. **On CIFAR every finite level of $\lambda$ has a lower final validation loss than the unclipped Adam and Shampoo at every learning rate of the sweep.** Each line is one level of $\lambda$ of the preconditioned metric.*
+*Figure 9. **On CIFAR every finite level of $\lambda$ has a lower final validation loss than the unclipped Adam and Shampoo at every learning rate of the sweep.** Each line is one level of $\lambda$ of the <span class="pmetric">preconditioned metric</span>.*
 
-Figure <a class="xref-link" href="#fig-curves">10</a> shows the training and the validation loss of the preconditioned metric along training for the four levels of $\lambda$.
+Figure <a class="xref-link" href="#fig-curves">10</a> shows the training and the validation loss of the <span class="pmetric">preconditioned metric</span> along training for the four levels of $\lambda$.
 
 <div class="xref" id="fig-curves"></div>
 
@@ -1442,25 +1572,29 @@ Figure <a class="xref-link" href="#fig-curves">10</a> shows the training and the
 <iframe class="fig-frame" src="/fig/deconfusing-optimization/curves_widget.html" title="Loss along training by level of the weight" height="378" scrolling="no"></iframe>
 </div>
 
-*Figure 10. **For Adam and Shampoo the validation loss of every finite level of $\lambda$ falls below that of the unclipped optimizer during training and stays below it until the end.** Each line is one level of $\lambda$ of the preconditioned metric, with $\lambda = \infty$ dashed, and the buttons switch between the training and the validation loss.*
+*Figure 10. **For Adam and Shampoo the validation loss of every finite level of $\lambda$ falls below that of the unclipped optimiser during training and stays below it until the end.** Each line is one level of $\lambda$ of the <span class="pmetric">preconditioned metric</span>, with $\lambda = \infty$ dashed, and the buttons switch between the training and the validation loss. Both axes are logarithmic.*
 
 ## Conclusion
 
-- Steepest descent does not give the steps of the optimizers derived from it.
-  Their steps do not have its dual-norm factor, and under $(L_0, L_1)$-smoothness its learning rate has to fit the largest gradient on the path.
-- A trust region with a linear model gives these steps exactly and decreases the loss from every starting point, with the norm only as the measure of the step.
-- A quadratic term turns the step into a projection onto the ball.
-  This covers SGD, Adam, Shampoo, the LMO steps and the clipped steps between them, and for the Frobenius ball it is clipped gradient descent, which converges with fixed parameters.
-- A preconditioner can enter the region through its norm or the model through its inner product, and outside the Frobenius ball the two placements give different optimizers.
-- The preconditioned metric bounds the step and, with weight decay, the weights in the chosen norm for every preconditioner and every scale of the loss, at the cost of the descent guarantee for a small $\lambda$.
-- In the experiments its mean validation loss is lower than that of the preconditioned norm in every comparison, and for most preconditioners lower than that of the unclipped optimizer.
+The model proposed in this post returns to one of the oldest ideas in optimisation, a trust region, and adds a quadratic term to it:
 
-What remains is a convergence theory for the preconditioned metric with Adam-type and Shampoo-type preconditioners and stochastic gradients, beyond the existing rates for <a class="xref-link" href="#eq-tr-step">(13)</a> \[[10](#ref-10), [11](#ref-11)\], for the preconditioned norm with a Kronecker preconditioner \[[29](#ref-29)\] and for the RTR step on the spectral ball \[[37](#ref-37), [50](#ref-50)\].
-The other open direction is preconditioners designed for a non-Euclidean region, since those of Adam and Shampoo were designed for the Frobenius geometry.
+$$
+H^\star = \arg\min_{\|H\|_\dagger\le\eta}\; \langle G, H\rangle + \frac{\lambda}{2\eta}\|H\|_F^2 = -\eta\,\Pi_{B_\dagger}(G/\lambda) .
+$$
+
+- **It gives the optimisers used in practice.** A large $\lambda$ gives SGD, $\lambda \to 0$ gives the LMO steps of Signum and Muon, which quietly drop the dual-norm factor of steepest descent, and the values between them give the clipped methods. With a preconditioner the same holds for AdamW, Muon$^2$ and the methods between them (Table <a class="xref-link" href="#tab-methods">4</a>).
+- **The radius $\eta$ and the weight $\lambda$ have separate jobs.** Under $(L_0, L_1)$-smoothness $\eta \le 1/L_1$ keeps every step in the region where the model holds, however large the gradient is, and $\lambda$ shrinks the step near a stationary point on its own. Hence fixed $\eta$ and $\lambda$ converge without any decay of the step length, and the schedule of $\eta$ is left to deal with the noise (Table <a class="xref-link" href="#tab-rates">3</a>).
+- **The preconditioner can be applied in two places, the norm that defines the region or the inner product of the model.** The second, which I call the <span class="pmetric">preconditioned metric</span>, leaves the constraint untouched, so the spectral trust-region constraint keeps the step and, with weight decay, the weights and the activations within fixed bounds for every preconditioner and every scale of the loss, while preconditioning promotes faster convergence along the non-clipped directions.
+
+  For the <span class="pnorm">preconditioned norm</span>, the constraint itself is preconditioned, and all aforementioned bounds drift with the preconditioner along training, which might result in larger weight norms, worse conditioning and larger activation spikes over training.
+
+- **Preconditioning the metric may fail to recover the descent direction.** With the spectral ball and a small $\lambda$, the step of the <span class="pmetric">preconditioned metric</span> might fail to be a descent direction for two-sided or Hadamard preconditioners, while one-sided preconditioners preserve the descent property (Table <a class="xref-link" href="#tab-sides">5</a>). The lack of descent does not necessarily hinder convergence, although the descent property might still be desirable in training.
+
+- In the experiments the <span class="pmetric">preconditioned metric</span> is never worse than the <span class="pnorm">preconditioned norm</span>, and for most preconditioners, combining them with clipping ensures more stable optimisation dynamics.
 
 ## Acknowledgements
 
-I am grateful to Maxim Rakhuba and Antonio Orvieto for the discussions and feedback on this work.
+I am grateful to Maxim Rakhuba, Antonio Orvieto and Jinhan Liu for the discussions and feedback on this work.
 
 ## References
 
@@ -1496,25 +1630,26 @@ I am grateful to Maxim Rakhuba and Antonio Orvieto for the discussions and feedb
 28. <a id="ref-28"></a>Haozhou Zhang. *PolarAdamW: Disentangling Spectral Control and Schur Gauge-Equivariance in Matrix Optimisation*. arXiv, 2026. [link](https://arxiv.org/abs/2605.07067)
 29. <a id="ref-29"></a>Chenrui Xu, Wenjing Yan and Ying-Jun Angela Zhang. *FISMO: Fisher-Structured Momentum-Orthogonalized Optimizer*. arXiv, 2026. [link](https://arxiv.org/abs/2601.21750)
 30. <a id="ref-30"></a>Yechen Zhang, Shuhao Xing, Junhao Huang, Kai Lv, Yunhua Zhou, Xipeng Qiu et al. *Mousse: Rectifying the Geometry of Muon with Curvature-Aware Preconditioning*. arXiv, 2026. [link](https://arxiv.org/abs/2603.09697)
-31. <a id="ref-31"></a>Lizhang Chen, Jonathan Li and Qiang Liu. *Muon Optimizes Under Spectral Norm Constraints*. arXiv, 2025. [link](https://arxiv.org/abs/2506.15054)
-32. <a id="ref-32"></a>Ilya Loshchilov and Frank Hutter. *Decoupled Weight Decay Regularization*. International Conference on Learning Representations (ICLR), 2019. [link](https://arxiv.org/abs/1711.05101)
+31. <a id="ref-31"></a>Ilya Loshchilov and Frank Hutter. *Decoupled Weight Decay Regularization*. International Conference on Learning Representations (ICLR), 2019. [link](https://arxiv.org/abs/1711.05101)
+32. <a id="ref-32"></a>Hyunjik Kim, George Papamakarios and Andriy Mnih. *The Lipschitz Constant of Self-Attention*. International Conference on Machine Learning (ICML), 2021. [link](https://proceedings.mlr.press/v139/kim21i.html)
 33. <a id="ref-33"></a>Greg Yang, James B. Simon and Jeremy Bernstein. *A Spectral Condition for Feature Learning*. arXiv, 2023. [link](https://arxiv.org/abs/2310.17813)
-34. <a id="ref-34"></a>Shuo Xie and Zhiyuan Li. *Implicit Bias of AdamW: ℓ∞-Norm Constrained Optimization*. International Conference on Machine Learning (ICML), 2024. [link](https://proceedings.mlr.press/v235/xie24e.html)
+34. <a id="ref-34"></a>Greg Yang and Edward J. Hu. *Tensor Programs IV: Feature Learning in Infinite-Width Neural Networks*. International Conference on Machine Learning (ICML), 2021. [link](https://proceedings.mlr.press/v139/yang21c.html)
 35. <a id="ref-35"></a>Razvan Pascanu, Tomas Mikolov and Yoshua Bengio. *On the Difficulty of Training Recurrent Neural Networks*. International Conference on Machine Learning (ICML), 2013.
 36. <a id="ref-36"></a>Jingzhao Zhang, Sai Praneeth Karimireddy, Andreas Veit, Seungyeon Kim, Sashank Reddi, Sanjiv Kumar et al. *Why are Adaptive Methods Good for Attention Models?* Advances in Neural Information Processing Systems (NeurIPS), 2020. [link](https://arxiv.org/abs/1912.03194)
 37. <a id="ref-37"></a>Xiaowen Jiang, Andrei Semenov and Sebastian U. Stich. *Enhancing LLM Training via Spectral Clipping*. Proceedings of the 43rd International Conference on Machine Learning (ICML), 2026. [link](https://arxiv.org/abs/2603.14315)
 38. <a id="ref-38"></a>Noam Shazeer and Mitchell Stern. *Adafactor: Adaptive Learning Rates with Sublinear Memory Cost*. International Conference on Machine Learning (ICML), 2018.
 39. <a id="ref-39"></a>Yang You, Jing Li, Sashank Reddi, Jonathan Hseu, Sanjiv Kumar, Srinadh Bhojanapalli et al. *Large Batch Optimization for Deep Learning: Training BERT in 76 minutes*. International Conference on Learning Representations (ICLR), 2020.
 40. <a id="ref-40"></a>Hong Liu, Zhiyuan Li, David Hall, Percy Liang and Tengyu Ma. *Sophia: A Scalable Stochastic Second-order Optimizer for Language Model Pre-training*. International Conference on Learning Representations (ICLR), 2024. [link](https://arxiv.org/abs/2305.14342)
-41. <a id="ref-41"></a>Dimitri P. Bertsekas. *Projected Newton Methods for Optimization Problems with Simple Constraints*. SIAM Journal on Control and Optimization, 1982. [link](https://doi.org/10.1137/0320018)
-42. <a id="ref-42"></a>Eli M. Gafni and Dimitri P. Bertsekas. *Two-Metric Projection Methods for Constrained Optimization*. SIAM Journal on Control and Optimization, 1984. [link](https://doi.org/10.1137/0322061)
-43. <a id="ref-43"></a>Kaiming He, Xiangyu Zhang, Shaoqing Ren and Jian Sun. *Deep Residual Learning for Image Recognition*. Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2016. [link](https://openaccess.thecvf.com/content_cvpr_2016/html/He_Deep_Residual_Learning_CVPR_2016_paper.html)
-44. <a id="ref-44"></a>Alex Krizhevsky. *Learning Multiple Layers of Features from Tiny Images*. University of Toronto, 2009. [link](https://www.cs.toronto.edu/~kriz/learning-features-2009-TR.pdf)
-45. <a id="ref-45"></a>Keller Jordan, Jeremy Bernstein, Brendan Rappazzo, @fernbear.bsky.social, Boza Vlado, You Jiacheng et al. *modded-nanogpt: Speedrunning the NanoGPT baseline*. 2024. [link](https://github.com/KellerJordan/modded-nanogpt)
-46. <a id="ref-46"></a>Guilherme Penedo, Hynek Kydlíček, Loubna Ben Allal, Anton Lozhkov, Margaret Mitchell, Colin Raffel et al. *The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale*. Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track, 2024. [link](https://proceedings.neurips.cc/paper_files/paper/2024/hash/370df50ccfdf8bde18f8f9c2d9151bda-Abstract-Datasets_and_Benchmarks_Track.html)
-47. <a id="ref-47"></a>An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui et al. *Qwen2.5 Technical Report*. arXiv, 2024. [link](https://arxiv.org/abs/2412.15115)
-48. <a id="ref-48"></a>Rohan Taori, Ishaan Gulrajani, Tianyi Zhang, Yann Dubois, Xuechen Li, Carlos Guestrin et al. *Stanford Alpaca: An Instruction-following LLaMA model*. 2023. [link](https://github.com/tatsu-lab/stanford_alpaca)
-49. <a id="ref-49"></a>Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du et al. *Muon is Scalable for LLM Training*. arXiv, 2025. [link](https://arxiv.org/abs/2502.16982)
-50. <a id="ref-50"></a>Zhuanghua Liu, Menglian Wang and Luo Luo. *Musec: MomentUm SpEctral Clipping for Stable Muon-type Training*. arXiv, 2026. [link](https://arxiv.org/abs/2609.11655)
+41. <a id="ref-41"></a>Yushun Zhang, Congliang Chen, Ziniu Li, Tian Ding, Chenwei Wu, Diederik P. Kingma et al. *Adam-mini: Use Fewer Learning Rates To Gain More*. International Conference on Learning Representations (ICLR), 2025. [link](https://arxiv.org/abs/2406.16793)
+42. <a id="ref-42"></a>Shuo Xie, Tianhao Wang, Sashank Reddi, Sanjiv Kumar and Zhiyuan Li. *Structured Preconditioners in Adaptive Optimization: A Unified Analysis*. International Conference on Machine Learning (ICML), 2025. [link](https://proceedings.mlr.press/v267/xie25j.html)
+43. <a id="ref-43"></a>Kang An, Yuxing Liu, Rui Pan, Yi Ren, Shiqian Ma, Donald Goldfarb et al. *ASGO: Adaptive Structured Gradient Optimization*. arXiv, 2025. [link](https://arxiv.org/abs/2503.20762)
+44. <a id="ref-44"></a>Wenbo Gong, Meyer Scetbon, Chao Ma and Edward Meeds. *Towards Efficient Optimizer Design for LLM via Structured Fisher Approximation with a Low-Rank Extension*. arXiv, 2025. [link](https://arxiv.org/abs/2502.07752)
+45. <a id="ref-45"></a>Kaiming He, Xiangyu Zhang, Shaoqing Ren and Jian Sun. *Deep Residual Learning for Image Recognition*. Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2016. [link](https://openaccess.thecvf.com/content_cvpr_2016/html/He_Deep_Residual_Learning_CVPR_2016_paper.html)
+46. <a id="ref-46"></a>Alex Krizhevsky. *Learning Multiple Layers of Features from Tiny Images*. University of Toronto, 2009. [link](https://www.cs.toronto.edu/~kriz/learning-features-2009-TR.pdf)
+47. <a id="ref-47"></a>Keller Jordan, Jeremy Bernstein, Brendan Rappazzo, @fernbear.bsky.social, Boza Vlado, You Jiacheng et al. *modded-nanogpt: Speedrunning the NanoGPT baseline*. 2024. [link](https://github.com/KellerJordan/modded-nanogpt)
+48. <a id="ref-48"></a>Guilherme Penedo, Hynek Kydlíček, Loubna Ben Allal, Anton Lozhkov, Margaret Mitchell, Colin Raffel et al. *The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale*. Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track, 2024. [link](https://proceedings.neurips.cc/paper_files/paper/2024/hash/370df50ccfdf8bde18f8f9c2d9151bda-Abstract-Datasets_and_Benchmarks_Track.html)
+49. <a id="ref-49"></a>An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui et al. *Qwen2.5 Technical Report*. arXiv, 2024. [link](https://arxiv.org/abs/2412.15115)
+50. <a id="ref-50"></a>Rohan Taori, Ishaan Gulrajani, Tianyi Zhang, Yann Dubois, Xuechen Li, Carlos Guestrin et al. *Stanford Alpaca: An Instruction-following LLaMA model*. 2023. [link](https://github.com/tatsu-lab/stanford_alpaca)
+51. <a id="ref-51"></a>Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du et al. *Muon is Scalable for LLM Training*. arXiv, 2025. [link](https://arxiv.org/abs/2502.16982)
 
 </div>

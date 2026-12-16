@@ -242,7 +242,6 @@ input[type=range]:disabled { opacity: 0.35; }
     const s = v.toFixed(d === undefined ? 4 : d);
     return (+s === 0 ? s.replace('-', '') : s).replace('-', '−');
   };
-  const seeds = n => n + (n === 1 ? ' seed' : ' seeds');
   const plain = l => l.replace(/^(rms|online) /, '');                       // the level as the differences name it
 
   // P(|T| < t) for Student's t with k degrees of freedom, k a positive integer (the closed forms in θ = atan(t / √k))
@@ -412,7 +411,7 @@ input[type=range]:disabled { opacity: 0.35; }
   }
 
   // ---- tooltips
-  const spread = (o, kind) => (o.n > 1 ? 'mean ± ' + kind + ', ' : '') + seeds(o.n);
+  const spread = (o, kind) => o.n > 1 ? 'mean ± ' + kind : '';
   const value = o => fmt(o.m === undefined ? o.y : o.m) + (o.n > 1 ? ' ± ' + fmt(o.s) : '');
 
   function pairTip(task, r) {
@@ -424,7 +423,7 @@ input[type=range]:disabled { opacity: 0.35; }
   const levelTip = (task, l, off) => ({ task: task.name, name: l.p, color: COLOR[l.p], level: l.l, value: value(l),
                                         notes: ['validation loss, preconditioned metric', spread(l, 'SD')].concat(off ? ['above the scale of the panel'] : []) });
   const muonTip = task => ({ task: task.name, name: 'Muon', color: INK, level: '', value: value(task.muon), notes: ['validation loss', spread(task.muon, 'SD')] });
-  const tipText = t => (t.task ? t.task + ', ' : '') + t.name + (t.level ? ', ' + t.level : '') + ': ' + (t.value ? t.value + ', ' : '') + t.notes.join(', ');
+  const tipText = t => (t.task ? t.task + ', ' : '') + t.name + (t.level ? ', ' + t.level : '') + ': ' + (t.value ? t.value + ', ' : '') + t.notes.filter(Boolean).join(', ');
 
   // ---- the page
   const NS = 'http://www.w3.org/2000/svg';
@@ -679,7 +678,7 @@ input[type=range]:disabled { opacity: 0.35; }
     name.style.color = u.tip.color;
     htmlText(line('head', ''), u.tip.level && ', ' + u.tip.level).prepend(name);
     if (u.tip.value) line('value', u.tip.value);
-    for (const n of u.tip.notes) htmlText(line('note', ''), n);
+    for (const n of u.tip.notes) if (n) htmlText(line('note', ''), n);
     const w = tip.offsetWidth, above = u.at[1] - tip.offsetHeight - 6;
     T.tx = Math.max(0, clamp(u.at[0] - w / 2, 0, S.cw - w));   // a tooltip wider than the figure starts at its left edge
     T.ty = above < 0 ? u.at[2] + 6 : above;
